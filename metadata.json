@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "Aura",
+  "description": "A minimalist, iOS-inspired Android home screen launcher featuring frosted glass, squircle icons, spring animations, smart universal search, icon packs, widgets, and gestures.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

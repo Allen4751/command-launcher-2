@@ -1,0 +1,78 @@
+package com.example.ui.home
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.domain.AppInfo
+import com.example.ui.components.AppIconTile
+import com.example.ui.theme.LocalAuraGlass
+import com.example.ui.theme.frostedGlass
+
+/**
+ * Floating frosted-glass bottom dock housing 4–5 pinned squircle apps.
+ * Explicitly respects navigation bar insets for edge-to-edge gesture/button nav.
+ */
+@Composable
+fun DockBar(
+    dockApps: List<AppInfo>,
+    iconPackVersion: Int,
+    loadIcon: suspend (AppInfo) -> Bitmap?,
+    onLaunchApp: (AppInfo) -> Unit,
+    onLongPressApp: (AppInfo) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalAuraGlass.current
+    val dockShape = RoundedCornerShape(32.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .frostedGlass(
+                    shape = dockShape,
+                    fillColor = glass.dockFill,
+                    borderColor = glass.borderHighlight,
+                    elevation = 14.dp,
+                    borderWidth = 0.85.dp,
+                    sheenAlpha = 0.18f
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("home_dock_bar"),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            dockApps.forEach { app ->
+                AppIconTile(
+                    app = app,
+                    iconPackVersion = iconPackVersion,
+                    loadIcon = loadIcon,
+                    showLabel = false,
+                    iconSize = 56.dp,
+                    onClick = { onLaunchApp(app) },
+                    onLongClick = { onLongPressApp(app) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dock_app_${app.packageName}")
+                )
+            }
+        }
+    }
+}
