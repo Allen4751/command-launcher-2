@@ -90,7 +90,8 @@ fun HostedWidgetCard(
                 elevation = 2.dp
             )
             // Watch for a long press before the widget's own views take the touch.
-            .pointerInput(Unit) {
+            .pointerInput(isEditing) {
+                if (isEditing) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val movedOrLifted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {

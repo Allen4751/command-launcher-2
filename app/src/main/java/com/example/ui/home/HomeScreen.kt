@@ -8,6 +8,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.CompositionLocalProvider
 import android.graphics.Bitmap
 import android.view.View
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import com.example.domain.WidgetData
 import com.example.domain.HomeLayoutState
 import androidx.compose.runtime.setValue
@@ -83,9 +94,15 @@ import java.util.Locale
 
 private sealed interface GridEntry {
     val sortPos: Int
+    val id: String
 
-    data class AppEntry(val app: AppInfo, override val sortPos: Int) : GridEntry
-    data class FolderEntry(val folder: FolderData, override val sortPos: Int) : GridEntry
+    data class AppEntry(val app: AppInfo, override val sortPos: Int) : GridEntry {
+        override val id: String get() = app.componentKey
+    }
+
+    data class FolderEntry(val folder: FolderData, override val sortPos: Int) : GridEntry {
+        override val id: String get() = folder.id
+    }
 }
 
 /**
@@ -121,6 +138,7 @@ fun HomeScreen(
     onRemoveWidget: (String) -> Unit,
     onPagerFractionChanged: (Float) -> Unit,
     onPageChanged: (Int) -> Unit,
+    onMoveItem: (id: String, targetId: String?, page: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalAuraGlass.current
@@ -129,10 +147,12 @@ fun HomeScreen(
     val lightText = usesLightWallpaperText(
         uiState.settings.wallpaperSource, darkTheme, uiState.settings.wallpaperDimAlpha
     )
-    val wallpaperGlass = glass.copy(
-        iconLabelText = if (lightText) Color(0xFFF8FAFC) else Color(0xFF0F172A),
-        iconLabelShadow = if (lightText) Color(0xCC000000) else Color(0xB3FFFFFF)
-    )
+    val wallpaperGlass = remember(glass, lightText) {
+        glass.copy(
+            iconLabelText = if (lightText) Color(0xFFF8FAFC) else Color(0xFF0F172A),
+            iconLabelShadow = if (lightText) Color(0xCC000000) else Color(0xB3FFFFFF)
+        )
+    }
     // Short windows: landscape phones and split screen.
     val configuration = LocalConfiguration.current
     val compact = configuration.screenHeightDp < 500
@@ -344,6 +364,85 @@ fun HomeScreen(
                 }
                 SideEffect { displayPageCount = pages.size }
 
+                // Edit mode: drag icons, folders and widgets to rearrange; drop at a screen edge to change page.
+                val itemBounds = remember { HashMap<String, Rect>() }
+                var dragId by remember { mutableStateOf<String?>(null) }
+                var dragOffset by remember { mutableStateOf(Offset.Zero) }
+                val screenWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
+                val edgePx = with(LocalDensity.current) { 36.dp.toPx() }
+
+                fun drop(id: String, isWidget: Boolean, point: Offset) {
+                    val current = pagerState.currentPage
+                    fun idsOn(index: Int): List<String> {
+                        val page = pages.getOrNull(index) ?: return emptyList()
+                        return if (isWidget) page.widgetRows.flatMap { row -> row.widgets.map { it.id } }
+                        else page.entries.map { it.id }
+                    }
+                    val over = idsOn(current).firstOrNull { it != id && itemBounds[it]?.contains(point) == true }
+                    when {
+                        point.x < edgePx && current > 0 -> {
+                            val target = idsOn(current - 1).lastOrNull()
+                            onMoveItem(id, target, current - 1)
+                            scope.launch { pagerState.animateScrollToPage(current - 1) }
+                        }
+                        point.x > screenWidthPx - edgePx -> {
+                            onMoveItem(id, idsOn(current + 1).firstOrNull(), current + 1)
+                            scope.launch {
+                                kotlinx.coroutines.delay(250L)
+                                pagerState.animateScrollToPage((current + 1).coerceAtMost(pagerState.pageCount - 1))
+                            }
+                        }
+                        over != null -> onMoveItem(id, over, current)
+                    }
+                }
+
+                fun draggable(id: String, isWidget: Boolean): Modifier {
+                    if (!isEditingLayout) return Modifier
+                    return Modifier
+                        .zIndex(if (dragId == id) 1f else 0f)
+                        .onGloballyPositioned { itemBounds[id] = it.boundsInRoot() }
+                        .pointerInput(id, pages) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                // Icons must not launch in edit mode; widgets keep their resize buttons tappable.
+                                if (!isWidget) down.consume()
+                                var total = Offset.Zero
+                                var dragging = false
+                                try {
+                                    while (true) {
+                                        val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                                            .firstOrNull { it.id == down.id } ?: break
+                                        total += change.positionChange()
+                                        if (!dragging && total.getDistance() > viewConfiguration.touchSlop) {
+                                            dragging = true
+                                            dragId = id
+                                        }
+                                        if (dragging || !isWidget) change.consume()
+                                        if (dragging) dragOffset = total
+                                        if (!change.pressed) {
+                                            val origin = itemBounds[id]?.topLeft
+                                            if (dragging && origin != null) {
+                                                drop(id, isWidget, origin + down.position + total)
+                                            }
+                                            break
+                                        }
+                                    }
+                                } finally {
+                                    dragId = null
+                                    dragOffset = Offset.Zero
+                                }
+                            }
+                        }
+                        .graphicsLayer {
+                            if (dragId == id) {
+                                translationX = dragOffset.x
+                                translationY = dragOffset.y
+                                scaleX = 1.08f
+                                scaleY = 1.08f
+                            }
+                        }
+                }
+
                 HorizontalPager(
                     state = pagerState,
                     beyondViewportPageCount = 1,
@@ -364,6 +463,7 @@ fun HomeScreen(
                                     .widthIn(max = if (compact) 900.dp else 560.dp)
                                     .fillMaxWidth()
                                     .height(cellHeight * group.rows)
+                                    .zIndex(if (group.widgets.any { it.id == dragId }) 1f else 0f)
                             ) {
                                 group.widgets.forEach { widget ->
                                     key(widget.id) {
@@ -380,6 +480,7 @@ fun HomeScreen(
                                                 .weight(widgetSpan(widget, settings.gridColumns).toFloat())
                                                 .fillMaxHeight()
                                                 .padding(3.dp)
+                                                .then(draggable(widget.id, isWidget = true))
                                         )
                                     }
                                 }
@@ -408,11 +509,18 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .widthIn(max = if (compact) 900.dp else 560.dp)
                                     .fillMaxWidth()
-                                    .height(cellHeight),
+                                    .height(cellHeight)
+                                    .zIndex(if (rowItems.any { it.id == dragId }) 1f else 0f),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 rowItems.forEach { entry ->
+                                    key(entry.id) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .then(draggable(entry.id, isWidget = false))
+                                    ) {
                                     when (entry) {
                                         is GridEntry.AppEntry -> {
                                             AppIconTile(
@@ -429,7 +537,7 @@ fun HomeScreen(
                                                 onLaunchWithView = { view -> onLaunchApp(entry.app, view) },
                                                 onLongClick = { onLongPressApp(entry.app) },
                                                 modifier = Modifier
-                                                    .weight(1f)
+                                                    .fillMaxWidth()
                                                     .testTag("home_app_${entry.app.packageName}")
                                             )
                                         }
@@ -445,10 +553,12 @@ fun HomeScreen(
                                                 onClick = { onOpenFolder(entry.folder) },
                                                 onLongClick = { onOpenFolder(entry.folder) },
                                                 modifier = Modifier
-                                                    .weight(1f)
+                                                    .fillMaxWidth()
                                                     .testTag("home_folder_${entry.folder.id}")
                                             )
                                         }
+                                    }
+                                    }
                                     }
                                 }
                                 repeat(cols - rowItems.size) {

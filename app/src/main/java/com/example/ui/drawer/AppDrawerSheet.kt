@@ -311,7 +311,9 @@ fun AppDrawerSheet(
                             keyboardActions = KeyboardActions(
                                 onSearch = {
                                     if (uiState.searchQuery.isNotBlank()) {
-                                        onOpenWebSearch(uiState.searchQuery)
+                                        val topApp = filteredApps.firstOrNull()
+                                        if (topApp != null) onLaunchApp(topApp, null)
+                                        else onOpenWebSearch(uiState.searchQuery)
                                     }
                                 }
                             ),

@@ -316,6 +316,7 @@ private fun AuraLauncherRoot(
 
     val isOverlayActive = isDrawerOpen || isNotificationsOpen || openedFolder != null || contextMenuApp != null
     val extraBlurDp = when {
+        uiState.settings.performanceMode -> 0f
         isNotificationsOpen -> 28f
         isDrawerOpen -> 20f
         openedFolder != null || contextMenuApp != null -> 18f
@@ -428,6 +429,7 @@ private fun AuraLauncherRoot(
                         },
                         onPagerFractionChanged = { pagerScrollFraction.floatValue = it },
                         onPageChanged = { homePage = it },
+                        onMoveItem = viewModel::moveHomeItem,
                         modifier = Modifier.graphicsLayer {
                             alpha = homeAlphaState.value
                             scaleX = homeScaleState.value
@@ -565,6 +567,11 @@ private fun AuraLauncherRoot(
                 uiState.homeLayout.homeApps.any { it.componentKey == target.componentKey } ||
                     uiState.homeLayout.folders.any { target.componentKey in it.appKeys }
             } ?: false,
+            onMove = {
+                isDrawerOpen = false
+                viewModel.updateSearchQuery("")
+                isEditingLayout = true
+            },
             onAddToHome = {
                 viewModel.addAppToHome(it.componentKey, homePage)
                 isDrawerOpen = false

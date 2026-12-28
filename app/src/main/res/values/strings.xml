@@ -204,4 +204,5 @@
     <string name="notif_step_app_info">Step 1: App Info</string>
     <string name="notif_step_allow_access">Step 2: Allow Access</string>
     <string name="action_add_to_home">Add to Home screen</string>
+    <string name="action_move">Move (drag to rearrange)</string>
 </resources>

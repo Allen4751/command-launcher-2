@@ -4,6 +4,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.ui.platform.LocalConfiguration
@@ -235,6 +241,7 @@ fun GlassNotificationCenter(
     val context = LocalContext.current
     val glass = LocalAuraGlass.current
     var dragUp by remember { mutableFloatStateOf(0f) }
+    val currentDismiss by rememberUpdatedState(onDismiss)
 
     AnimatedVisibility(
         visible = visible,
@@ -249,12 +256,41 @@ fun GlassNotificationCenter(
         exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 3 }),
         modifier = modifier.fillMaxSize()
     ) {
+        // Swiping up closes the panel: directly on fixed areas, or once the list has no further to go.
+        val closeDistance = with(LocalDensity.current) { 72.dp.toPx() }
+        val closeOnOverscroll = remember(closeDistance) {
+            object : NestedScrollConnection {
+                private var pulled = 0f
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source == NestedScrollSource.UserInput) {
+                        pulled = if (available.y < 0f) pulled - available.y else 0f
+                    }
+                    return Offset.Zero
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    val close = pulled > closeDistance
+                    pulled = 0f
+                    if (close) currentDismiss()
+                    return Velocity.Zero
+                }
+            }
+        }
         // Lightweight translucent veil so the blurred wallpaper underneath visibly shines through like iOS
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(glass.controlCenterVeil)
-                .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+                .pointerInput(Unit) { detectTapGestures { currentDismiss() } }
+                .pointerInput(Unit) {
+                    var dragged = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dragged = 0f },
+                        onVerticalDrag = { _, dy -> dragged += dy },
+                        onDragEnd = { if (dragged < -closeDistance) currentDismiss() }
+                    )
+                }
                 .statusBarsPadding()
                 .navigationBarsPadding(),
             contentAlignment = Alignment.TopCenter
@@ -321,6 +357,7 @@ fun GlassNotificationCenter(
                 }
                 LazyColumn(
                     modifier = Modifier
+                        .nestedScroll(closeOnOverscroll)
                         .weight(1f)
                         .fillMaxWidth(),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp),

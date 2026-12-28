@@ -9,6 +9,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -89,7 +90,7 @@ fun WallpaperLayer(
     val targetBlurDp = (baseBlur + extraBlurDp).coerceIn(0f, 34f)
     val animatedBlur by animateFloatAsState(
         targetValue = targetBlurDp,
-        animationSpec = tween(durationMillis = 260),
+        animationSpec = snap(),
         label = "wallpaper_overlay_blur"
     )
     // Quantize to 2dp steps to avoid churning GPU RenderEffect allocations mid-animation

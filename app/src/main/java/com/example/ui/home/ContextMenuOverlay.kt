@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -68,6 +69,7 @@ fun AppContextMenuOverlay(
     isOnHome: Boolean,
     isOnHomeGrid: Boolean,
     onAddToHome: (AppInfo) -> Unit,
+    onMove: () -> Unit,
     onDismiss: () -> Unit,
     onLaunch: (AppInfo) -> Unit,
     onAppInfo: (AppInfo) -> Unit,
@@ -145,6 +147,13 @@ fun AppContextMenuOverlay(
                     label = stringResource(R.string.action_app_info),
                     onClick = { onDismiss(); onAppInfo(target) }
                 )
+                if (isOnHomeGrid) {
+                    ContextMenuRow(
+                        icon = Icons.Outlined.OpenWith,
+                        label = stringResource(R.string.action_move),
+                        onClick = { onDismiss(); onMove() }
+                    )
+                }
                 if (!isOnHomeGrid) {
                     ContextMenuRow(
                         icon = Icons.Outlined.AddToHomeScreen,
