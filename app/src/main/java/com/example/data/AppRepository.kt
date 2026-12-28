@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -286,6 +287,22 @@ class AppRepository @Inject constructor(
             true
         }.getOrDefault(false)
     }
+
+    /** Fires a notification's tap action. Android 14+ blocks its activity unless the sender opts in. */
+    fun sendNotificationIntent(intent: PendingIntent): Boolean = runCatching {
+        val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+                .toBundle()
+        } else {
+            null
+        }
+        intent.send(context, 0, null, null, null, null, options)
+        true
+    }.getOrDefault(false)
 
     fun openAppInfo(packageName: String) {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {

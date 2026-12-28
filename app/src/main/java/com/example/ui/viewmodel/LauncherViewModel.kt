@@ -428,12 +428,14 @@ class LauncherViewModel @Inject constructor(
 
     fun pinAppToDock(componentKey: String) {
         val maxDock = _uiState.value.settings.dockCount
+        val installed = _uiState.value.allApps.map { it.componentKey }.toSet()
         updateLayout { layout ->
             if (componentKey in layout.dockApps) return@updateLayout layout
-            val updatedDock = if (layout.dockApps.size >= maxDock) {
-                layout.dockApps.dropLast(1) + componentKey
+            val dock = layout.dockApps.filter { it in installed }
+            val updatedDock = if (dock.size >= maxDock) {
+                dock.take(maxDock - 1) + componentKey
             } else {
-                layout.dockApps + componentKey
+                dock + componentKey
             }
             layout.copy(dockApps = updatedDock)
         }
@@ -607,10 +609,8 @@ class LauncherViewModel @Inject constructor(
     // ---- Glass Notification Actions ----
 
     fun openNotification(notification: LauncherNotification) {
-        val launched = runCatching {
-            notification.contentIntent?.send()
-            true
-        }.getOrDefault(false)
+        val launched = notification.contentIntent
+            ?.let { appRepository.sendNotificationIntent(it) } == true
         if (!launched) {
             _uiState.value.allApps.firstOrNull { it.packageName == notification.packageName }?.let {
                 launchApp(it)

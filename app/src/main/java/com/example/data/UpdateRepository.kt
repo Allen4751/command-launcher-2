@@ -214,11 +214,12 @@ class UpdateRepository @Inject constructor(
                         .filter { it.isNotBlank() }
                         .take(5)
                     val assets = json.optJSONArray("assets")
-                    val apkSize = if (assets != null && assets.length() > 0) {
-                        assets.optJSONObject(0)?.optLong("size", 0L) ?: 0L
-                    } else {
-                        0L
-                    }
+                    val apk = (0 until (assets?.length() ?: 0))
+                        .mapNotNull { assets?.optJSONObject(it) }
+                        .firstOrNull { it.optString("name").endsWith(".apk") }
+                    val apkSize = apk?.optLong("size", 0L) ?: 0L
+                    val downloadUrl = apk?.optString("browser_download_url")
+                        ?.takeIf { it.startsWith("https://") } ?: htmlUrl
 
                     prefsRepository.recordUpdateCheck(checkedAt, config.lastETag, config.cachedContentRevision)
 
@@ -236,7 +237,7 @@ class UpdateRepository @Inject constructor(
                             changelog = bodyNotes,
                             changedModules = emptyList(),
                             assetSizeBytes = apkSize,
-                            releaseUrl = htmlUrl,
+                            releaseUrl = downloadUrl,
                             checkedAtMillis = checkedAt
                         )
                     } else {

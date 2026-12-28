@@ -37,8 +37,13 @@ class AuraNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
         val newItem = sbn?.let { toLauncherNotification(it) }
+        val silentUpdate = sbn != null &&
+            (sbn.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0 &&
+            _notifications.value.any { it.key == sbn.key }
         refreshActiveNotifications()
-        if (newItem != null && newItem.packageName != packageName && !isOngoingSystemNoise(sbn)) {
+        if (newItem != null && newItem.packageName != packageName && !isOngoingSystemNoise(sbn) &&
+            !isGroupSummary(sbn) && !silentUpdate
+        ) {
             _latestBannerNotification.value = newItem
         }
     }

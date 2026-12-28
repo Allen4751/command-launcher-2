@@ -347,10 +347,12 @@ fun HomeScreen(
                 } else {
                     8.dp
                 }
+                // A scrollable column swallows vertical swipes, so only scroll when content overflows.
+                val pageScroll = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(pageScroll, enabled = pageScroll.maxValue > 0)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(rowGap),
                     horizontalAlignment = Alignment.CenterHorizontally

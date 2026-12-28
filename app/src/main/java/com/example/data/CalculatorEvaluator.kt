@@ -63,29 +63,33 @@ object CalculatorEvaluator {
         }
 
         private fun parseTerm(): Double {
-            var x = parsePower()
+            var x = parseUnary()
             while (true) {
                 x = when {
-                    eat('*') -> x * parsePower()
-                    eat('/') -> x / parsePower()
-                    eat('%') -> x % parsePower()
+                    eat('*') -> x * parseUnary()
+                    eat('/') -> x / parseUnary()
+                    eat('%') -> x % parseUnary()
                     else -> return x
                 }
             }
         }
 
+        // A leading sign applies after powers, so -2^2 is -4.
+        private fun parseUnary(): Double {
+            if (eat('+')) return parseUnary()
+            if (eat('-')) return -parseUnary()
+            return parsePower()
+        }
+
         private fun parsePower(): Double {
             var x = parseFactor()
             if (eat('^')) {
-                x = x.pow(parsePower())
+                x = x.pow(parseUnary())
             }
             return x
         }
 
         private fun parseFactor(): Double {
-            if (eat('+')) return parseFactor()
-            if (eat('-')) return -parseFactor()
-
             val start = pos
             return if (eat('(')) {
                 val x = parseExpression()

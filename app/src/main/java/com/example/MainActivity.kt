@@ -7,6 +7,8 @@ import androidx.compose.material3.MaterialTheme
 import android.Manifest
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.os.Build
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
@@ -33,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +75,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
 
 private const val AURA_APPWIDGET_HOST_ID = 2048
+private const val REQUEST_CONFIGURE_WIDGET = 2049
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -84,6 +88,39 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePressCount.intValue++
+    }
+
+    private var pendingConfigure: Pair<Int, (Boolean) -> Unit>? = null
+
+    /** Opens the widget's own setup screen when it requires one, then reports whether to keep it. */
+    private fun configureWidget(appWidgetId: Int, onDone: (Boolean) -> Unit) {
+        val info = appWidgetManager.getAppWidgetInfo(appWidgetId)
+        val optional = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info != null &&
+            (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
+        if (info?.configure == null || optional) {
+            onDone(true)
+            return
+        }
+        pendingConfigure = appWidgetId to onDone
+        runCatching {
+            appWidgetHost.startAppWidgetConfigureActivityForResult(
+                this, appWidgetId, 0, REQUEST_CONFIGURE_WIDGET, null
+            )
+        }.onFailure {
+            pendingConfigure = null
+            onDone(true)
+        }
+    }
+
+    @Deprecated("AppWidgetHost only reports configuration results through this callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQUEST_CONFIGURE_WIDGET) {
+            @Suppress("DEPRECATION")
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        pendingConfigure?.second?.invoke(resultCode == RESULT_OK)
+        pendingConfigure = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,6 +140,7 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     appWidgetHost = appWidgetHost,
                     appWidgetManager = appWidgetManager,
+                    configureWidget = ::configureWidget,
                     homePressCount = homePressCount.intValue
                 )
             }
@@ -130,6 +168,7 @@ private fun AuraLauncherRoot(
     viewModel: LauncherViewModel,
     appWidgetHost: AppWidgetHost,
     appWidgetManager: AppWidgetManager,
+    configureWidget: (Int, (Boolean) -> Unit) -> Unit,
     homePressCount: Int
 ) {
     val context = LocalContext.current
@@ -155,6 +194,27 @@ private fun AuraLauncherRoot(
     var pendingWidgetOption by remember { mutableStateOf<WidgetProviderOption?>(null) }
     var pendingAppWidgetId by remember { mutableStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
 
+    fun finishAddWidget(option: WidgetProviderOption, id: Int) {
+        configureWidget(id) { keep ->
+            if (keep) {
+                viewModel.addWidget(
+                    WidgetData(
+                        id = UUID.randomUUID().toString(),
+                        appWidgetId = id,
+                        providerPackage = option.providerPackage,
+                        providerClass = option.providerClass,
+                        label = option.label,
+                        page = 0,
+                        colSpan = option.defaultColSpan,
+                        rowSpan = option.defaultRowSpan
+                    )
+                )
+            } else {
+                runCatching { appWidgetHost.deleteAppWidgetId(id) }
+            }
+        }
+    }
+
     val bindWidgetLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -163,18 +223,7 @@ private fun AuraLauncherRoot(
         if (result.resultCode == android.app.Activity.RESULT_OK && option != null &&
             id != AppWidgetManager.INVALID_APPWIDGET_ID
         ) {
-            viewModel.addWidget(
-                WidgetData(
-                    id = UUID.randomUUID().toString(),
-                    appWidgetId = id,
-                    providerPackage = option.providerPackage,
-                    providerClass = option.providerClass,
-                    label = option.label,
-                    page = 0,
-                    colSpan = option.defaultColSpan,
-                    rowSpan = option.defaultRowSpan
-                )
-            )
+            finishAddWidget(option, id)
         } else if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
             runCatching { appWidgetHost.deleteAppWidgetId(id) }
         }
@@ -194,18 +243,7 @@ private fun AuraLauncherRoot(
         val bound = runCatching { appWidgetManager.bindAppWidgetIdIfAllowed(id, provider) }
             .getOrDefault(false)
         if (bound) {
-            viewModel.addWidget(
-                WidgetData(
-                    id = UUID.randomUUID().toString(),
-                    appWidgetId = id,
-                    providerPackage = option.providerPackage,
-                    providerClass = option.providerClass,
-                    label = option.label,
-                    page = 0,
-                    colSpan = option.defaultColSpan,
-                    rowSpan = option.defaultRowSpan
-                )
-            )
+            finishAddWidget(option, id)
         } else {
             pendingWidgetOption = option
             pendingAppWidgetId = id
@@ -605,7 +643,8 @@ private fun AuraLauncherRoot(
         }
 
         pinDialogState?.let { (mode, onVerified) ->
-            PinLockDialog(
+            // key(mode) gives the "new PIN" step a fresh keypad after verifying the old one.
+            key(mode) { PinLockDialog(
                 mode = mode,
                 onDismiss = { pinDialogState = null },
                 onVerifyPin = viewModel::verifyPin,
@@ -614,7 +653,7 @@ private fun AuraLauncherRoot(
                     pinDialogState = null
                     onVerified()
                 }
-            )
+            ) }
         }
 
         if (showAccessibilityPrompt) {
