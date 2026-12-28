@@ -187,6 +187,7 @@ private fun AuraLauncherRoot(
     var showHiddenAppsSheet by remember { mutableStateOf(false) }
     var showAccessibilityPrompt by remember { mutableStateOf(false) }
     var pinDialogState by remember { mutableStateOf<Pair<PinDialogMode, () -> Unit>?>(null) }
+    var homePage by remember { mutableStateOf(0) }
     val pagerScrollFraction = remember { mutableFloatStateOf(0.5f) }
     var previewBlurDp by remember { mutableStateOf<Float?>(null) }
     var previewDimAlpha by remember { mutableStateOf<Float?>(null) }
@@ -204,7 +205,7 @@ private fun AuraLauncherRoot(
                         providerPackage = option.providerPackage,
                         providerClass = option.providerClass,
                         label = option.label,
-                        page = 0,
+                        page = homePage.coerceAtMost((uiState.homeLayout.pageCount - 1).coerceAtLeast(0)),
                         colSpan = option.defaultColSpan,
                         rowSpan = option.defaultRowSpan
                     )
@@ -426,6 +427,7 @@ private fun AuraLauncherRoot(
                             viewModel.removeWidget(widgetId)
                         },
                         onPagerFractionChanged = { pagerScrollFraction.floatValue = it },
+                        onPageChanged = { homePage = it },
                         modifier = Modifier.graphicsLayer {
                             alpha = homeAlphaState.value
                             scaleX = homeScaleState.value
@@ -559,6 +561,15 @@ private fun AuraLauncherRoot(
             app = contextMenuApp,
             folders = uiState.homeLayout.folders,
             isOnHome = isContextAppOnHome,
+            isOnHomeGrid = contextMenuApp?.let { target ->
+                uiState.homeLayout.homeApps.any { it.componentKey == target.componentKey } ||
+                    uiState.homeLayout.folders.any { target.componentKey in it.appKeys }
+            } ?: false,
+            onAddToHome = {
+                viewModel.addAppToHome(it.componentKey, homePage)
+                isDrawerOpen = false
+                viewModel.updateSearchQuery("")
+            },
             onDismiss = { contextMenuApp = null },
             onLaunch = { viewModel.launchApp(it) },
             onAppInfo = { viewModel.openAppInfo(it.packageName) },

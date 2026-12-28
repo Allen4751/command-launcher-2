@@ -4,6 +4,19 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.view.ViewGroup
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.background
+import android.os.Bundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +64,7 @@ fun HostedWidgetCard(
     maxRows: Int,
     onResize: (colSpan: Int, rowSpan: Int) -> Unit,
     onRemove: () -> Unit,
+    onLongPress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -64,27 +78,53 @@ fun HostedWidgetCard(
         }
     }
 
-    val targetHeight = (widget.rowSpan * 92).dp
+    val latestLongPress by rememberUpdatedState(onLongPress)
+    val haptic = LocalHapticFeedback.current
 
-    Column(
+    Box(
         modifier = modifier
-            .fillMaxWidth()
             .frostedGlass(
                 shape = RoundedCornerShape(24.dp),
                 fillColor = glass.surfaceFill.copy(alpha = 0.72f),
                 borderColor = glass.borderHighlight,
-                elevation = 6.dp
+                elevation = 2.dp
             )
-            .padding(if (isEditing) 8.dp else 4.dp)
+            // Watch for a long press before the widget's own views take the touch.
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val movedOrLifted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                                .firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed || change.isConsumed ||
+                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                            ) break
+                        }
+                        true
+                    }
+                    if (movedOrLifted == null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        latestLongPress()
+                        // Swallow the rest so the widget doesn't also register a tap.
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
+            }
+            .padding(4.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(targetHeight)
-                .clip(RoundedCornerShape(20.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (appWidgetHost != null && providerInfo != null) {
+        if (appWidgetHost != null && providerInfo != null) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(20.dp))
+            ) {
+                val widthDp = maxWidth.value.toInt()
+                val heightDp = maxHeight.value.toInt()
                 AndroidView(
                     factory = { ctx: Context ->
                         appWidgetHost.createView(ctx, widget.appWidgetId, providerInfo).apply {
@@ -92,91 +132,65 @@ fun HostedWidgetCard(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
-                            setAppWidget(widget.appWidgetId, providerInfo)
+                        }
+                    },
+                    // Tell the provider how much room it has so it can draw its real content.
+                    update = { view ->
+                        runCatching {
+                            @Suppress("DEPRECATION")
+                            view.updateAppWidgetSize(Bundle(), widthDp, heightDp, widthDp, heightDp)
                         }
                     },
                     modifier = Modifier.fillMaxSize()
                 )
-            } else {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Widgets,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = widget.label.ifBlank { stringResource(R.string.widget_unavailable) },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
+        } else {
+            Text(
+                text = widget.label.ifBlank { stringResource(R.string.widget_unavailable) },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         if (isEditing) {
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp, start = 4.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                    .pointerInput(Unit) { detectTapGestures {} },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Text(
-                    text = "${widget.colSpan}×${widget.rowSpan}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                TextButton(onClick = onRemove) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.action_remove_widget),
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { onResize((widget.colSpan - 1).coerceAtLeast(1), widget.rowSpan) }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Remove,
-                            contentDescription = "Narrow widget",
-                            modifier = Modifier.size(18.dp)
-                        )
+                    TextButton(onClick = { onResize((widget.colSpan - 1).coerceAtLeast(1), widget.rowSpan) }) {
+                        Text("W−")
                     }
-                    IconButton(
-                        onClick = { onResize((widget.colSpan + 1).coerceAtMost(maxCols), widget.rowSpan) }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = "Widen widget",
-                            modifier = Modifier.size(18.dp)
-                        )
+                    TextButton(onClick = { onResize((widget.colSpan + 1).coerceAtMost(maxCols), widget.rowSpan) }) {
+                        Text("W+")
                     }
-                    IconButton(
-                        onClick = { onResize(widget.colSpan, (widget.rowSpan + 1).coerceAtMost(maxRows)) }
-                    ) {
-                        Text(
-                            text = "H+",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = { onResize(widget.colSpan, (widget.rowSpan - 1).coerceAtLeast(1)) }
-                    ) {
-                        Text(
-                            text = "H-",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = onRemove) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = stringResource(R.string.action_remove_widget),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp)
-                        )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        onResize(widget.colSpan, (minOf(widget.rowSpan, maxRows) - 1).coerceAtLeast(1))
+                    }) { Text("H−") }
+                    TextButton(onClick = { onResize(widget.colSpan, (widget.rowSpan + 1).coerceAtMost(maxRows)) }) {
+                        Text("H+")
                     }
                 }
             }

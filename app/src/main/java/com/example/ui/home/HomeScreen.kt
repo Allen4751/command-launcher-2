@@ -8,6 +8,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.CompositionLocalProvider
 import android.graphics.Bitmap
 import android.view.View
+import com.example.domain.WidgetData
+import com.example.domain.HomeLayoutState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -113,6 +120,7 @@ fun HomeScreen(
     onResizeWidget: (String, Int, Int) -> Unit,
     onRemoveWidget: (String) -> Unit,
     onPagerFractionChanged: (Float) -> Unit,
+    onPageChanged: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalAuraGlass.current
@@ -134,7 +142,9 @@ fun HomeScreen(
     val settings = uiState.settings
     val pageCount = layout.pageCount.coerceAtLeast(1)
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
+    // Pages shown can exceed saved pages: whatever doesn't fit on one flows onto the next.
+    var displayPageCount by remember { mutableIntStateOf(pageCount) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { displayPageCount })
     val appsByKey = remember(uiState.visibleApps) {
         uiState.visibleApps.associateBy { it.componentKey }
     }
@@ -143,10 +153,14 @@ fun HomeScreen(
     }
     val activeNotifCount = uiState.activeNotifications.size
 
-    LaunchedEffect(pagerState, pageCount) {
+    LaunchedEffect(pagerState) {
+        androidx.compose.runtime.snapshotFlow { pagerState.currentPage }.collect { onPageChanged(it) }
+    }
+
+    LaunchedEffect(pagerState, displayPageCount) {
         androidx.compose.runtime.snapshotFlow {
-            if (pageCount <= 1) 0.5f
-            else ((pagerState.currentPage + pagerState.currentPageOffsetFraction) / (pageCount - 1f))
+            if (displayPageCount <= 1) 0.5f
+            else ((pagerState.currentPage + pagerState.currentPageOffsetFraction) / (displayPageCount - 1f))
                 .coerceIn(0f, 1f)
         }.collect { fraction ->
             onPagerFractionChanged(fraction)
@@ -300,32 +314,13 @@ fun HomeScreen(
 
             // Swipeable home grid pages
             CompositionLocalProvider(LocalAuraGlass provides wallpaperGlass) {
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 1,
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .testTag("home_pager")
-            ) { pageIndex ->
-                val pageWidgets = remember(layout.widgets, pageIndex) {
-                    layout.widgets.filter { it.page == pageIndex }
-                }
-                val entries = remember(layout.homeApps, layout.folders, appsByKey, pageIndex) {
-                    val appEntries = layout.homeApps
-                        .filter { it.page == pageIndex }
-                        .mapNotNull { slot ->
-                            appsByKey[slot.componentKey]?.let { GridEntry.AppEntry(it, slot.position) }
-                        }
-                    val folderEntries = layout.folders
-                        .filter { it.page == pageIndex }
-                        .map { GridEntry.FolderEntry(it, it.position) }
-                    (appEntries + folderEntries).sortedBy { it.sortPos }
-                }
-
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                // Size icons and row gaps so every configured row fits without clipping.
-                val available = (maxHeight - 16.dp).coerceAtLeast(0.dp)
+            ) {
+                // Every row has a fixed height, so nothing is ever cut off.
+                val available = (maxHeight - 12.dp).coerceAtLeast(1.dp)
                 val labelHeight = if (settings.showIconLabels) (6 + 18 * fontScale).dp else 0.dp
                 val baseCols = settings.gridColumns.coerceIn(4, 5)
                 // Wide, short screens get twice the columns and however many rows fit.
@@ -333,68 +328,89 @@ fun HomeScreen(
                 val rows = if (compact) {
                     (available / (48.dp + labelHeight)).toInt().coerceIn(1, 4)
                 } else {
-                    settings.gridRows.coerceIn(5, 7)
+                    val wanted = settings.gridRows.coerceIn(5, 7)
+                    minOf(wanted, (available / (44.dp + labelHeight)).toInt().coerceAtLeast(1))
                 }
+                val cellHeight = available / rows
                 val baseIcon = if (baseCols >= 5) 50.dp else 58.dp
                 val tileIcon = minOf(
                     baseIcon,
-                    available / rows - labelHeight - 10.dp,
+                    cellHeight - labelHeight - 10.dp,
                     minOf(maxWidth - 32.dp, 560.dp) / cols - 14.dp
-                ).coerceAtLeast(36.dp)
-                val rowGap = if (rows > 1) {
-                    ((available - (tileIcon + 8.dp + labelHeight) * rows) / (rows - 1))
-                        .coerceIn(0.dp, 18.dp)
-                } else {
-                    8.dp
+                ).coerceAtLeast(34.dp)
+
+                val pages = remember(layout, appsByKey, rows, cols, settings.gridColumns) {
+                    paginateHome(layout, appsByKey, rows, cols, settings.gridColumns)
                 }
-                // A scrollable column swallows vertical swipes, so only scroll when content overflows.
-                val pageScroll = rememberScrollState()
-                Column(
+                SideEffect { displayPageCount = pages.size }
+
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(pageScroll, enabled = pageScroll.maxValue > 0)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(rowGap),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    pageWidgets.forEach { widget ->
-                        val widthFraction = (widget.colSpan.toFloat() / settings.gridColumns.toFloat())
-                            .coerceIn(0.5f, 1f)
-                        HostedWidgetCard(
-                            widget = widget,
-                            appWidgetHost = appWidgetHost,
-                            isEditing = isEditingLayout,
-                            maxCols = settings.gridColumns,
-                            maxRows = (settings.gridRows - 1).coerceAtLeast(2),
-                            onResize = { cols, rows -> onResizeWidget(widget.id, cols, rows) },
-                            onRemove = { onRemoveWidget(widget.id) },
-                            modifier = Modifier
-                                .fillMaxWidth(widthFraction)
-                                .align(Alignment.Start)
-                        )
-                    }
-
-                    val rowsOfEntries = remember(entries, cols) { entries.chunked(cols) }
-                    if (rowsOfEntries.isEmpty() && pageWidgets.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = if (compact) 16.dp else 120.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.home_empty_hint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = wallpaperGlass.iconLabelText.copy(alpha = 0.72f)
-                            )
-                        }
-                    } else {
-                        rowsOfEntries.forEach { rowItems ->
+                        .testTag("home_pager")
+                ) { pageIndex ->
+                    val page = pages.getOrNull(pageIndex) ?: return@HorizontalPager
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        page.widgetRows.forEach { group ->
                             Row(
                                 modifier = Modifier
                                     .widthIn(max = if (compact) 900.dp else 560.dp)
-                                    .fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly
+                                    .fillMaxWidth()
+                                    .height(cellHeight * group.rows)
+                            ) {
+                                group.widgets.forEach { widget ->
+                                    key(widget.id) {
+                                        HostedWidgetCard(
+                                            widget = widget,
+                                            appWidgetHost = appWidgetHost,
+                                            isEditing = isEditingLayout,
+                                            maxCols = settings.gridColumns,
+                                            maxRows = (settings.gridRows - 2).coerceAtLeast(2),
+                                            onResize = { c, r -> onResizeWidget(widget.id, c, r) },
+                                            onRemove = { onRemoveWidget(widget.id) },
+                                            onLongPress = { onToggleEditLayout(true) },
+                                            modifier = Modifier
+                                                .weight(widgetSpan(widget, settings.gridColumns).toFloat())
+                                                .fillMaxHeight()
+                                                .padding(3.dp)
+                                        )
+                                    }
+                                }
+                                val spare = settings.gridColumns -
+                                    group.widgets.sumOf { widgetSpan(it, settings.gridColumns) }
+                                if (spare > 0) Spacer(modifier = Modifier.weight(spare.toFloat()))
+                            }
+                        }
+
+                        if (page.entries.isEmpty() && page.widgetRows.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = if (compact) 16.dp else 120.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.home_empty_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = wallpaperGlass.iconLabelText.copy(alpha = 0.72f)
+                                )
+                            }
+                        }
+                        page.entries.chunked(cols).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier
+                                    .widthIn(max = if (compact) 900.dp else 560.dp)
+                                    .fillMaxWidth()
+                                    .height(cellHeight),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 rowItems.forEach { entry ->
                                     when (entry) {
@@ -442,9 +458,7 @@ fun HomeScreen(
                         }
                     }
                 }
-                }
             }
-
             }
 
             // Page dots + Search pill
@@ -454,7 +468,7 @@ fun HomeScreen(
                 modifier = Modifier.padding(top = 4.dp)
             ) {
                 PageIndicator(
-                    pageCount = pageCount,
+                    pageCount = displayPageCount,
                     currentPage = pagerState.currentPage,
                     onPageSelected = { index ->
                         scope.launch { pagerState.animateScrollToPage(index) }
@@ -504,4 +518,59 @@ fun HomeScreen(
             )
         }
     }
+}
+
+private class WidgetRow(val widgets: List<WidgetData>, val rows: Int)
+
+private class HomePage(val widgetRows: List<WidgetRow>, val entries: List<GridEntry>)
+
+private fun widgetSpan(widget: WidgetData, gridColumns: Int): Int =
+    widget.colSpan.coerceIn((gridColumns + 1) / 2, gridColumns)
+
+/** Splits saved pages into screenfuls: widgets first, side by side, then as many app rows as fit. */
+private fun paginateHome(
+    layout: HomeLayoutState,
+    appsByKey: Map<String, AppInfo>,
+    rows: Int,
+    cols: Int,
+    gridColumns: Int
+): List<HomePage> {
+    val pages = mutableListOf<HomePage>()
+    val widgets = mutableListOf<WidgetData>()
+    val entries = mutableListOf<GridEntry>()
+    val savedPages = layout.pageCount.coerceAtLeast(1)
+    var index = 0
+    while (index < savedPages || widgets.isNotEmpty() || entries.isNotEmpty()) {
+        if (index < savedPages) {
+            widgets += layout.widgets.filter { it.page == index }
+            val apps = layout.homeApps.filter { it.page == index }.mapNotNull { slot ->
+                appsByKey[slot.componentKey]?.let { GridEntry.AppEntry(it, slot.position) }
+            }
+            val folders = layout.folders.filter { it.page == index }
+                .map { GridEntry.FolderEntry(it, it.position) }
+            entries += (apps + folders).sortedBy { it.sortPos }
+        }
+        val widgetRows = mutableListOf<WidgetRow>()
+        var usedRows = 0
+        while (widgets.isNotEmpty()) {
+            val group = mutableListOf<WidgetData>()
+            var span = 0
+            for (widget in widgets) {
+                val next = widgetSpan(widget, gridColumns)
+                if (span + next > gridColumns) break
+                group += widget
+                span += next
+            }
+            val height = group.maxOf { it.rowSpan }.coerceIn(1, (rows - 2).coerceAtLeast(1))
+            if (usedRows + height > rows) break
+            widgetRows += WidgetRow(group, height)
+            usedRows += height
+            repeat(group.size) { widgets.removeAt(0) }
+        }
+        val fit = entries.take((rows - usedRows) * cols)
+        repeat(fit.size) { entries.removeAt(0) }
+        pages += HomePage(widgetRows, fit)
+        index++
+    }
+    return pages
 }

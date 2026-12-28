@@ -123,7 +123,7 @@ class AppRepository @Inject constructor(
      */
     suspend fun preloadIcons(apps: List<AppInfo>, iconPackPackage: String?) =
         withContext(Dispatchers.IO) {
-            apps.take(40).chunked(6).forEach { batch ->
+            apps.take(200).chunked(6).forEach { batch ->
                 coroutineScope {
                     batch.map { app ->
                         async { getAppIconBitmap(app, iconPackPackage) }

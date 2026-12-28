@@ -131,7 +131,7 @@ data class LauncherSettings(
     val wallpaperLastRotatedAt: Long = 0L,
     val wallpaperBlurDp: Float = 0f,
     val wallpaperDimAlpha: Float = 0f,
-    val breathingParallax: Boolean = true,
+    val breathingParallax: Boolean = false,
     val swipeDownNotifications: Boolean = true,
     val swipeDownAction: SwipeDownAction = SwipeDownAction.GLASS_NOTIFICATIONS,
     val doubleTapLock: Boolean = true,

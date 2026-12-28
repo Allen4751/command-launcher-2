@@ -246,7 +246,7 @@ fun GlassNotificationCenter(
             modifier = Modifier
                 .fillMaxSize()
                 .background(glass.controlCenterVeil)
-                .pointerInput(Unit) { detectTapGestures {} }
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } }
                 .statusBarsPadding()
                 .navigationBarsPadding(),
             contentAlignment = Alignment.TopCenter

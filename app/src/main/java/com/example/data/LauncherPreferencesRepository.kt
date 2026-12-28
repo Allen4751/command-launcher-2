@@ -113,7 +113,7 @@ class LauncherPreferencesRepository @Inject constructor(
             wallpaperLastRotatedAt = prefs[Keys.ROTATION_LAST_AT] ?: 0L,
             wallpaperBlurDp = (prefs[Keys.WALLPAPER_BLUR] ?: 0f).coerceIn(0f, 30f),
             wallpaperDimAlpha = (prefs[Keys.WALLPAPER_DIM] ?: 0f).coerceIn(0f, 0.7f),
-            breathingParallax = prefs[Keys.BREATHING_PARALLAX] ?: true,
+            breathingParallax = prefs[Keys.BREATHING_PARALLAX] ?: false,
             swipeDownNotifications = prefs[Keys.SWIPE_DOWN_NOTIF] ?: true,
             swipeDownAction = prefs[Keys.SWIPE_DOWN_ACTION]?.let {
                 runCatching { SwipeDownAction.valueOf(it) }.getOrNull()

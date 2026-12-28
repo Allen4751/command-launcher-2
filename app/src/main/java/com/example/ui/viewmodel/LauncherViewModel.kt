@@ -426,6 +426,18 @@ class LauncherViewModel @Inject constructor(
         }
     }
 
+    /** Puts an app on the page being viewed; if that page is full it flows onto the next one. */
+    fun addAppToHome(componentKey: String, page: Int) {
+        updateLayout { layout ->
+            if (layout.homeApps.any { it.componentKey == componentKey }) return@updateLayout layout
+            val target = page.coerceIn(0, (layout.pageCount - 1).coerceAtLeast(0))
+            val taken = layout.homeApps.filter { it.page == target }.map { it.position } +
+                layout.folders.filter { it.page == target }.map { it.position }
+            val position = (taken.maxOrNull() ?: -1) + 1
+            layout.copy(homeApps = layout.homeApps + HomeAppSlot(componentKey, target, position))
+        }
+    }
+
     fun pinAppToDock(componentKey: String) {
         val maxDock = _uiState.value.settings.dockCount
         val installed = _uiState.value.allApps.map { it.componentKey }.toSet()
