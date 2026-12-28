@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import androidx.compose.ui.platform.LocalConfiguration
 import android.graphics.Bitmap
 import android.view.View
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +35,8 @@ fun DockBar(
     loadIcon: suspend (AppInfo) -> Bitmap?,
     onLaunchApp: (AppInfo, View?) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val glass = LocalAuraGlass.current
     val dockShape = RoundedCornerShape(32.dp)
@@ -43,7 +45,7 @@ fun DockBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = if (compact) 2.dp else 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -58,7 +60,7 @@ fun DockBar(
                     borderWidth = 0.85.dp,
                     sheenAlpha = 0.18f
                 )
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 14.dp, vertical = if (compact) 2.dp else 12.dp)
                 .testTag("home_dock_bar"),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
@@ -71,7 +73,11 @@ fun DockBar(
                     loadIcon = loadIcon,
                     badgeCount = if (showBadges) badgeCounts[app.packageName] ?: 0 else 0,
                     showLabel = false,
-                    iconSize = 56.dp,
+                    // Five icons on a narrow phone need to shrink to avoid overlapping.
+                    iconSize = if (compact) 40.dp else minOf(
+                        56.dp,
+                        ((LocalConfiguration.current.screenWidthDp - 60) / dockApps.size - 10).dp
+                    ),
                     onClick = { onLaunchApp(app, null) },
                     onLaunchWithView = { view -> onLaunchApp(app, view) },
                     onLongClick = { onLongPressApp(app) },

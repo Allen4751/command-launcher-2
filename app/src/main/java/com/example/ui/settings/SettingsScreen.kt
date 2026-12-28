@@ -1,5 +1,7 @@
 package com.example.ui.settings
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.heightIn
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -996,7 +998,7 @@ fun HiddenAppsSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp),
+                        .heightIn(max = minOf(300, LocalConfiguration.current.screenHeightDp * 3 / 5).dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(hiddenApps, key = { it.componentKey }) { app ->

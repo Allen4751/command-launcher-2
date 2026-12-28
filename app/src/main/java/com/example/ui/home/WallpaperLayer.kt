@@ -1,5 +1,8 @@
 package com.example.ui.home
 
+import com.example.ui.theme.minimumWallpaperDim
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.MaterialTheme
 import android.net.Uri
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
@@ -78,7 +81,11 @@ fun WallpaperLayer(
 
     val latestScrollProvider = rememberUpdatedState(scrollFractionProvider)
     val baseBlur = previewBlurDp ?: if (settings.performanceMode) 0f else settings.wallpaperBlurDp
-    val baseDim = previewDimAlpha ?: settings.wallpaperDimAlpha
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val baseDim = maxOf(
+        previewDimAlpha ?: settings.wallpaperDimAlpha,
+        minimumWallpaperDim(settings.wallpaperSource, darkTheme)
+    )
     val targetBlurDp = (baseBlur + extraBlurDp).coerceIn(0f, 34f)
     val animatedBlur by animateFloatAsState(
         targetValue = targetBlurDp,

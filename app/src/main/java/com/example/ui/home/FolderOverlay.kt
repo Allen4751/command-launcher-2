@@ -1,5 +1,7 @@
 package com.example.ui.home
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.heightIn
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -314,7 +316,7 @@ fun FolderOverlay(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(260.dp)
+                        .heightIn(max = minOf(260, LocalConfiguration.current.screenHeightDp * 2 / 5).dp)
                 ) {
                     items(folderApps, key = { it.componentKey }) { app ->
                         Box(contentAlignment = Alignment.TopEnd) {

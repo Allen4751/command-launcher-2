@@ -1,5 +1,9 @@
 package com.example
 
+import com.example.ui.theme.usesLightWallpaperText
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.MaterialTheme
 import android.Manifest
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
@@ -20,7 +24,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
@@ -45,7 +48,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.AppInfo
 import com.example.domain.AppScreen
 import com.example.domain.SwipeDownAction
-import com.example.domain.ThemeMode
 import com.example.domain.WidgetData
 import com.example.domain.WidgetProviderOption
 import com.example.service.UpdateScheduler
@@ -93,19 +95,6 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            val isDark = when (uiState.settings.themeMode) {
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            }
-
-            DisposableEffect(isDark) {
-                val controller = WindowCompat.getInsetsController(window, window.decorView)
-                controller.isAppearanceLightStatusBars = !isDark
-                controller.isAppearanceLightNavigationBars = !isDark
-                onDispose {}
-            }
-
             AuraLauncherTheme(
                 themeMode = uiState.settings.themeMode,
                 dynamicColor = uiState.settings.dynamicColor
@@ -307,6 +296,28 @@ private fun AuraLauncherRoot(
         animationSpec = tween(durationMillis = 240),
         label = "home_overlay_scale"
     )
+
+    // Status/navigation bar icons follow whatever is behind them.
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val onWallpaper = currentScreen == AppScreen.HOME && !isDrawerOpen && !isNotificationsOpen
+    val lightBarIcons = if (onWallpaper) {
+        usesLightWallpaperText(
+            uiState.settings.wallpaperSource,
+            darkTheme,
+            uiState.settings.wallpaperDimAlpha
+        )
+    } else {
+        darkTheme
+    }
+    val view = LocalView.current
+    DisposableEffect(lightBarIcons) {
+        (view.context as? android.app.Activity)?.window?.let { window ->
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !lightBarIcons
+            controller.isAppearanceLightNavigationBars = !lightBarIcons
+        }
+        onDispose {}
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (currentScreen == AppScreen.HOME) {

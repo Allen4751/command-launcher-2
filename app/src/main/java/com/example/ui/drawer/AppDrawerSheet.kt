@@ -1,5 +1,6 @@
 package com.example.ui.drawer
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.ClipData
@@ -365,7 +366,12 @@ fun AppDrawerSheet(
                 } else if (uiState.settings.drawerViewMode == DrawerViewMode.GRID) {
                     val cols = uiState.settings.gridColumns.coerceIn(4, 5)
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(cols),
+                        // Tablets and landscape fit as many columns as there is room for.
+                        columns = if (LocalConfiguration.current.screenWidthDp >= 600) {
+                            GridCells.Adaptive(88.dp)
+                        } else {
+                            GridCells.Fixed(cols)
+                        },
                         contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -375,7 +381,7 @@ fun AppDrawerSheet(
                             .testTag("drawer_apps_grid")
                     ) {
                         if (uiState.recentApps.isNotEmpty()) {
-                            item(span = { GridItemSpan(cols) }, key = "recent_apps_section") {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "recent_apps_section") {
                                 RecentAppsRow(
                                     recentApps = uiState.recentApps,
                                     badgeCounts = uiState.notificationBadgeCounts,

@@ -1,5 +1,11 @@
 package com.example.ui.home
 
+import com.example.ui.theme.usesLightWallpaperText
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.CompositionLocalProvider
 import android.graphics.Bitmap
 import android.view.View
 import androidx.compose.animation.AnimatedVisibility
@@ -110,6 +116,19 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalAuraGlass.current
+    // Text that sits directly on the wallpaper is coloured for the wallpaper, not the theme.
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val lightText = usesLightWallpaperText(
+        uiState.settings.wallpaperSource, darkTheme, uiState.settings.wallpaperDimAlpha
+    )
+    val wallpaperGlass = glass.copy(
+        iconLabelText = if (lightText) Color(0xFFF8FAFC) else Color(0xFF0F172A),
+        iconLabelShadow = if (lightText) Color(0xCC000000) else Color(0xB3FFFFFF)
+    )
+    // Short windows: landscape phones and split screen.
+    val configuration = LocalConfiguration.current
+    val compact = configuration.screenHeightDp < 500
+    val fontScale = LocalDensity.current.fontScale
     val scope = rememberCoroutineScope()
     val layout = uiState.homeLayout
     val settings = uiState.settings
@@ -185,14 +204,14 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 20.dp, vertical = if (compact) 0.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = todayFormatted,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = glass.iconLabelText
+                    color = wallpaperGlass.iconLabelText
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -271,7 +290,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Settings,
                                 contentDescription = stringResource(R.string.settings_title),
-                                tint = glass.iconLabelText,
+                                tint = wallpaperGlass.iconLabelText,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -280,6 +299,7 @@ fun HomeScreen(
             }
 
             // Swipeable home grid pages
+            CompositionLocalProvider(LocalAuraGlass provides wallpaperGlass) {
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
@@ -305,13 +325,28 @@ fun HomeScreen(
 
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 // Size icons and row gaps so every configured row fits without clipping.
-                val rows = settings.gridRows.coerceIn(5, 7)
-                val available = maxHeight - 16.dp
-                val labelHeight = if (settings.showIconLabels) 24.dp else 0.dp
-                val baseIcon = if (settings.gridColumns >= 5) 50.dp else 58.dp
-                val tileIcon = minOf(baseIcon, available / rows - labelHeight - 10.dp).coerceAtLeast(36.dp)
-                val rowGap = ((available - (tileIcon + 8.dp + labelHeight) * rows) / (rows - 1))
-                    .coerceIn(0.dp, 18.dp)
+                val available = (maxHeight - 16.dp).coerceAtLeast(0.dp)
+                val labelHeight = if (settings.showIconLabels) (6 + 18 * fontScale).dp else 0.dp
+                val baseCols = settings.gridColumns.coerceIn(4, 5)
+                // Wide, short screens get twice the columns and however many rows fit.
+                val cols = if (compact && maxWidth > maxHeight) baseCols * 2 else baseCols
+                val rows = if (compact) {
+                    (available / (48.dp + labelHeight)).toInt().coerceIn(1, 4)
+                } else {
+                    settings.gridRows.coerceIn(5, 7)
+                }
+                val baseIcon = if (baseCols >= 5) 50.dp else 58.dp
+                val tileIcon = minOf(
+                    baseIcon,
+                    available / rows - labelHeight - 10.dp,
+                    minOf(maxWidth - 32.dp, 560.dp) / cols - 14.dp
+                ).coerceAtLeast(36.dp)
+                val rowGap = if (rows > 1) {
+                    ((available - (tileIcon + 8.dp + labelHeight) * rows) / (rows - 1))
+                        .coerceIn(0.dp, 18.dp)
+                } else {
+                    8.dp
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -337,26 +372,25 @@ fun HomeScreen(
                         )
                     }
 
-                    val cols = settings.gridColumns.coerceIn(4, 5)
                     val rowsOfEntries = remember(entries, cols) { entries.chunked(cols) }
                     if (rowsOfEntries.isEmpty() && pageWidgets.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 120.dp),
+                                .padding(top = if (compact) 16.dp else 120.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = stringResource(R.string.home_empty_hint),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = glass.iconLabelText.copy(alpha = 0.72f)
+                                color = wallpaperGlass.iconLabelText.copy(alpha = 0.72f)
                             )
                         }
                     } else {
                         rowsOfEntries.forEach { rowItems ->
                             Row(
                                 modifier = Modifier
-                                    .widthIn(max = 560.dp)
+                                    .widthIn(max = if (compact) 900.dp else 560.dp)
                                     .fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
@@ -409,6 +443,8 @@ fun HomeScreen(
                 }
             }
 
+            }
+
             // Page dots + Search pill
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -422,6 +458,7 @@ fun HomeScreen(
                         scope.launch { pagerState.animateScrollToPage(index) }
                     }
                 )
+                if (!compact) {
                 Row(
                     modifier = Modifier
                         .frostedGlass(
@@ -449,9 +486,11 @@ fun HomeScreen(
                         color = glass.iconLabelText.copy(alpha = 0.85f)
                     )
                 }
+                }
             }
 
             DockBar(
+                compact = compact,
                 dockApps = dockApps,
                 badgeCounts = uiState.notificationBadgeCounts,
                 showBadges = settings.showNotificationBadges,

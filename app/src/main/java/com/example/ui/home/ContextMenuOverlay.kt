@@ -1,5 +1,9 @@
 package com.example.ui.home
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -113,6 +117,8 @@ fun AppContextMenuOverlay(
                         borderColor = glass.borderHighlight,
                         elevation = 20.dp
                     )
+                    .heightIn(max = (LocalConfiguration.current.screenHeightDp - 48).dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(vertical = 8.dp)
                     .testTag("app_context_menu")
             ) {

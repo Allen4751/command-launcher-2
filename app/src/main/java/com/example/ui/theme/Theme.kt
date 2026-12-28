@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,7 +82,12 @@ fun AuraLauncherTheme(
         LightGlassPalette.copy(accentBlue = colorScheme.primary)
     }
 
-    CompositionLocalProvider(LocalAuraGlass provides glassPalette) {
+    // Screens here are built on plain Boxes, not Surfaces, so set the default text/icon
+    // colour ourselves; otherwise it stays black in dark theme.
+    CompositionLocalProvider(
+        LocalAuraGlass provides glassPalette,
+        LocalContentColor provides colorScheme.onBackground
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AuraTypography,
