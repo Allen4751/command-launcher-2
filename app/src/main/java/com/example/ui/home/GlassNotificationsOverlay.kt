@@ -4,6 +4,14 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.core.Animatable
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -257,25 +265,17 @@ fun GlassNotificationCenter(
                     .fillMaxSize()
                     .padding(horizontal = 16.dp)
             ) {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // iOS-style frosted Control Center (Clock + Connectivity + Torch + Volume)
-                    item(key = "cc_panel") {
+                // On tall screens the controls stay put and only the notifications scroll.
+                val pinControls = LocalConfiguration.current.screenHeightDp >= 680
+                val controls: @Composable () -> Unit = {
                         GlassControlCenterSection(
                             onOpenSystemShade = {
                                 onDismiss()
                                 onOpenSystemShade()
                             }
                         )
-                    }
-
-                    // Notifications section header
-                    item(key = "notif_header") {
+                }
+                val header: @Composable () -> Unit = {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -309,6 +309,26 @@ fun GlassNotificationCenter(
                                 }
                             }
                         }
+                }
+                if (pinControls) {
+                    Column(
+                        modifier = Modifier.padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        controls()
+                        header()
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (!pinControls) {
+                        item(key = "cc_panel") { controls() }
+                        item(key = "notif_header") { header() }
                     }
 
                     if (!hasPermission) {
@@ -499,9 +519,37 @@ private fun GlassNotificationCard(
         if (value == null && app != null) value = loadIcon(app)
     }
 
+    val offsetX = remember(notification.key) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val dismiss by rememberUpdatedState(onDismiss)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                translationX = offsetX.value
+                alpha = 1f - (abs(offsetX.value) / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.8f)
+            }
+            .pointerInput(notification.key, notification.isClearable) {
+                if (!notification.isClearable) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            if (abs(offsetX.value) > size.width * 0.3f) {
+                                offsetX.animateTo(if (offsetX.value > 0) size.width * 1.2f else -size.width * 1.2f)
+                                dismiss()
+                            } else {
+                                offsetX.animateTo(0f)
+                            }
+                        }
+                    },
+                    onDragCancel = { scope.launch { offsetX.animateTo(0f) } },
+                    onHorizontalDrag = { change, dx ->
+                        change.consume()
+                        scope.launch { offsetX.snapTo(offsetX.value + dx) }
+                    }
+                )
+            }
             .frostedGlass(
                 shape = RoundedCornerShape(24.dp),
                 fillColor = glass.controlTileFill,
