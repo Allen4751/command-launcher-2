@@ -98,7 +98,7 @@
     <string name="settings_set_default_launcher">Set as Default Launcher</string>
     <string name="settings_default_launcher_active">Aura is your default launcher</string>
     <string name="settings_default_launcher_inactive">Tap to set Aura as your home screen</string>
-    <string name="settings_about_version">Version 1.0.0</string>
+    <string name="settings_about_version">Version %1$s</string>
     <string name="settings_about_font">Typography: Inter (400/500/600/700, SIL OFL) — swappable in Type.kt</string>
     <string name="settings_about_architecture">Kotlin • Jetpack Compose • Hilt • DataStore</string>
 

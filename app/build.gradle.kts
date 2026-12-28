@@ -17,8 +17,10 @@ android {
     applicationId = "com.aistudio.auralauncher.vqxkmp"
     minSdk = 30
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0.0"
+    // CI passes VERSION_CODE so every published build is newer than the last one.
+    val ciVersion = System.getenv("VERSION_CODE")?.toIntOrNull()
+    versionCode = ciVersion ?: 1
+    versionName = "1.0.${ciVersion ?: 0}"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -564,7 +564,7 @@ fun SettingsScreen(
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = "Aura Launcher — ${stringResource(R.string.settings_about_version)}",
+                                    text = "Aura Launcher — ${stringResource(R.string.settings_about_version, com.example.BuildConfig.VERSION_NAME)}",
                                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
                                 )
                                 Text(
