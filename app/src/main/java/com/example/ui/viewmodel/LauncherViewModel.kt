@@ -245,6 +245,8 @@ class LauncherViewModel @Inject constructor(
     private fun observePackageChanges() {
         viewModelScope.launch {
             appRepository.observePackageChanges().collect {
+                appRepository.clearIconCache() // an updated app may ship a new icon
+                _uiState.update { it.copy(iconPackVersion = it.iconPackVersion + 1) }
                 refreshApps()
                 refreshIconPacks()
             }
@@ -258,7 +260,6 @@ class LauncherViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .collect { packPackage ->
                     iconPackManager.loadIconPack(packPackage)
-                    appRepository.clearIconCache()
                     _uiState.update { it.copy(iconPackVersion = it.iconPackVersion + 1) }
                 }
         }
@@ -296,7 +297,14 @@ class LauncherViewModel @Inject constructor(
 
     fun refreshStatusOnResume(context: Context) {
         val notifGranted = AuraNotificationListenerService.isPermissionGranted(context)
-        if (notifGranted) AuraNotificationListenerService.forceRefresh()
+        if (notifGranted) {
+            if (AuraNotificationListenerService.isConnected.value) {
+                AuraNotificationListenerService.forceRefresh()
+            } else {
+                // Android often drops the listener after an app update.
+                AuraNotificationListenerService.requestReconnect(context)
+            }
+        }
         _uiState.update {
             it.copy(
                 isDefaultLauncher = appRepository.isDefaultLauncher(),

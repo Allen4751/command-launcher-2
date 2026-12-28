@@ -1,5 +1,7 @@
 package com.example.data
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -54,12 +56,26 @@ class IconPackManager @Inject constructor(
         discovered.values.sortedBy { it.label.lowercase() }
     }
 
-    suspend fun loadIconPack(packageName: String?) = withContext(Dispatchers.IO) {
+    private val loadMutex = Mutex()
+
+    /** Safe to call concurrently: callers wait until the pack is fully parsed. */
+    suspend fun loadIconPack(packageName: String?) = loadMutex.withLock {
+        parseIconPack(packageName)
+    }
+
+    /** Loads [packageName] and reads the icon under one lock, so packs can't be mixed up. */
+    suspend fun themedIconFrom(packageName: String?, componentKey: String): Drawable? =
+        loadMutex.withLock {
+            parseIconPack(packageName)
+            getThemedIcon(componentKey)
+        }
+
+    private suspend fun parseIconPack(packageName: String?) = withContext(Dispatchers.IO) {
         if (packageName == loadedPackPackage) return@withContext
         componentToDrawable.clear()
         drawableCache.clear()
         packResources = null
-        loadedPackPackage = packageName
+        loadedPackPackage = null
 
         if (packageName.isNullOrBlank()) return@withContext
 
@@ -81,6 +97,7 @@ class IconPackManager @Inject constructor(
                 }
             }
         }
+        loadedPackPackage = packageName
     }
 
     private fun parseAppFilter(parser: XmlPullParser) {

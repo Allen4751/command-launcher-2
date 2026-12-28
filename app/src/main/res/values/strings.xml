@@ -174,7 +174,7 @@
     <string name="updates_repo_config">Git Repository</string>
     <string name="updates_repo_dialog_title">Update Repository</string>
     <string name="updates_repo_owner_hint">Owner / Username (e.g. Allen4751)</string>
-    <string name="updates_repo_name_hint">Repository (e.g. command-launcher)</string>
+    <string name="updates_repo_name_hint">Repository (e.g. command-launcher-2)</string>
     <string name="updates_repo_branch_hint">Branch (e.g. main)</string>
     <string name="updates_last_checked">Last checked: %1$s</string>
     <string name="updates_never_checked">Not checked yet</string>

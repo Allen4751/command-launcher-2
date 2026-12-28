@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -245,6 +246,7 @@ fun GlassNotificationCenter(
             modifier = Modifier
                 .fillMaxSize()
                 .background(glass.controlCenterVeil)
+                .pointerInput(Unit) { detectTapGestures {} }
                 .statusBarsPadding()
                 .navigationBarsPadding(),
             contentAlignment = Alignment.TopCenter

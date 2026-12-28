@@ -5,7 +5,7 @@ import androidx.compose.runtime.Immutable
 @Immutable
 data class UpdateCheckConfig(
     val repoOwner: String = "Allen4751",
-    val repoName: String = "command-launcher",
+    val repoName: String = "command-launcher-2",
     val branch: String = "main",
     val autoCheckEnabled: Boolean = true,
     val checkIntervalHours: Int = 12,

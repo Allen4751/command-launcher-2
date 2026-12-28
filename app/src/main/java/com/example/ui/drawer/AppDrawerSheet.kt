@@ -1,5 +1,7 @@
 package com.example.ui.drawer
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -172,6 +174,7 @@ fun AppDrawerSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .background(glass.drawerFill)
+                .pointerInput(Unit) { detectTapGestures {} }
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()

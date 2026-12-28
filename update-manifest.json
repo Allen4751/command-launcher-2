@@ -18,6 +18,6 @@
     "settings-updates"
   ],
   "deltaConfigBytes": 0,
-  "releaseUrl": "https://github.com/Allen4751/command-launcher/releases/latest",
+  "releaseUrl": "https://github.com/Allen4751/command-launcher-2/releases/latest",
   "notes": "For code changes, bump versionCode and publish a signed APK under GitHub Releases. For data-only updates (changelog, changedModules, tips), increment contentRevision so Aura syncs only this tiny JSON manifest via ETag without re-downloading the app."
 }

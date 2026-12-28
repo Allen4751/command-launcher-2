@@ -64,6 +64,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.AppInfo
@@ -88,7 +89,8 @@ fun FolderTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    getCachedIcon: (AppInfo) -> Bitmap? = { null }
+    getCachedIcon: (AppInfo) -> Bitmap? = { null },
+    iconSize: Dp = 58.dp
 ) {
     val glass = LocalAuraGlass.current
     val haptic = LocalHapticFeedback.current
@@ -111,12 +113,12 @@ fun FolderTile(
     ) {
         Box(
             modifier = Modifier
-                .size(58.dp)
+                .size(iconSize)
                 .shadow(elevation = 4.dp, shape = FolderSquircleShape, ambientColor = glass.iconShadowTint)
                 .clip(FolderSquircleShape)
                 .background(glass.dockFill)
                 .border(0.75.dp, glass.borderHighlight, FolderSquircleShape)
-                .padding(8.dp),
+                .padding(iconSize * 0.1f),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -133,10 +135,11 @@ fun FolderTile(
                                     app = app,
                                     iconPackVersion = iconPackVersion,
                                     cachedBitmap = getCachedIcon(app),
-                                    loadIcon = loadIcon
+                                    loadIcon = loadIcon,
+                                    size = iconSize * 0.31f
                                 )
                             } else {
-                                Box(modifier = Modifier.size(18.dp))
+                                Box(modifier = Modifier.size(iconSize * 0.31f))
                             }
                         }
                     }
@@ -170,14 +173,15 @@ private fun MiniFolderIcon(
     app: AppInfo,
     iconPackVersion: Int,
     cachedBitmap: Bitmap? = null,
-    loadIcon: suspend (AppInfo) -> Bitmap?
+    loadIcon: suspend (AppInfo) -> Bitmap?,
+    size: Dp = 18.dp
 ) {
     val bmp by produceState<Bitmap?>(cachedBitmap, app.componentKey, iconPackVersion) {
-        if (value == null) value = loadIcon(app)
+        value = loadIcon(app) ?: value
     }
     Box(
         modifier = Modifier
-            .size(18.dp)
+            .size(size)
             .clip(AppIconSquircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center

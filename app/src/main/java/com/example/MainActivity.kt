@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -30,6 +31,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,6 +77,12 @@ class MainActivity : ComponentActivity() {
     private val viewModel: LauncherViewModel by viewModels()
     private lateinit var appWidgetHost: AppWidgetHost
     private lateinit var appWidgetManager: AppWidgetManager
+    private val homePressCount = mutableIntStateOf(0)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePressCount.intValue++
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,7 +113,8 @@ class MainActivity : ComponentActivity() {
                 AuraLauncherRoot(
                     viewModel = viewModel,
                     appWidgetHost = appWidgetHost,
-                    appWidgetManager = appWidgetManager
+                    appWidgetManager = appWidgetManager,
+                    homePressCount = homePressCount.intValue
                 )
             }
         }
@@ -131,7 +140,8 @@ class MainActivity : ComponentActivity() {
 private fun AuraLauncherRoot(
     viewModel: LauncherViewModel,
     appWidgetHost: AppWidgetHost,
-    appWidgetManager: AppWidgetManager
+    appWidgetManager: AppWidgetManager,
+    homePressCount: Int
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -238,6 +248,31 @@ private fun AuraLauncherRoot(
         uiState.allApps.associateBy { it.packageName }
     }
 
+    // Back never leaves the launcher; overlays registered later take priority over this.
+    BackHandler {
+        if (currentScreen != AppScreen.HOME) currentScreen = AppScreen.HOME
+        else isEditingLayout = false
+    }
+
+    // Pressing the system Home button returns to a clean home screen.
+    LaunchedEffect(homePressCount) {
+        if (homePressCount == 0) return@LaunchedEffect
+        currentScreen = AppScreen.HOME
+        isDrawerOpen = false
+        isNotificationsOpen = false
+        isEditingLayout = false
+        openedFolderId = null
+        contextMenuApp = null
+        showEmptySpaceSheet = false
+        showQuickThemeSheet = false
+        showWallpaperPicker = false
+        showWidgetPicker = false
+        showHiddenAppsSheet = false
+        showAccessibilityPrompt = false
+        pinDialogState = null
+        viewModel.updateSearchQuery("")
+    }
+
     LaunchedEffect(showWidgetPicker) {
         if (showWidgetPicker) viewModel.refreshWidgets()
     }
@@ -261,7 +296,7 @@ private fun AuraLauncherRoot(
     val homeAlphaState = animateFloatAsState(
         targetValue = when {
             isNotificationsOpen -> 0f
-            isDrawerOpen -> 0.14f
+            isDrawerOpen -> 0f
             else -> 1f
         },
         animationSpec = tween(durationMillis = 220),
@@ -335,7 +370,12 @@ private fun AuraLauncherRoot(
                         },
                         onAddPage = viewModel::addPage,
                         onResizeWidget = viewModel::resizeWidget,
-                        onRemoveWidget = viewModel::removeWidget,
+                        onRemoveWidget = { widgetId ->
+                            uiState.homeLayout.widgets.firstOrNull { it.id == widgetId }?.let {
+                                runCatching { appWidgetHost.deleteAppWidgetId(it.appWidgetId) }
+                            }
+                            viewModel.removeWidget(widgetId)
+                        },
                         onPagerFractionChanged = { pagerScrollFraction.floatValue = it },
                         modifier = Modifier.graphicsLayer {
                             alpha = homeAlphaState.value

@@ -146,6 +146,12 @@ class AuraNotificationListenerService : NotificationListenerService() {
             _badgeCounts.value = emptyMap()
         }
 
+        fun requestReconnect(context: Context) {
+            runCatching {
+                requestRebind(ComponentName(context, AuraNotificationListenerService::class.java))
+            }
+        }
+
         fun forceRefresh() {
             instance?.refreshActiveNotifications()
         }

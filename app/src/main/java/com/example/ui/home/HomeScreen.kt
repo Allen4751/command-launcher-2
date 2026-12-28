@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -302,12 +303,21 @@ fun HomeScreen(
                     (appEntries + folderEntries).sortedBy { it.sortPos }
                 }
 
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                // Size icons and row gaps so every configured row fits without clipping.
+                val rows = settings.gridRows.coerceIn(5, 7)
+                val available = maxHeight - 16.dp
+                val labelHeight = if (settings.showIconLabels) 24.dp else 0.dp
+                val baseIcon = if (settings.gridColumns >= 5) 50.dp else 58.dp
+                val tileIcon = minOf(baseIcon, available / rows - labelHeight - 10.dp).coerceAtLeast(36.dp)
+                val rowGap = ((available - (tileIcon + 8.dp + labelHeight) * rows) / (rows - 1))
+                    .coerceIn(0.dp, 18.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(rowGap),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     pageWidgets.forEach { widget ->
@@ -362,7 +372,7 @@ fun HomeScreen(
                                                     uiState.notificationBadgeCounts[entry.app.packageName] ?: 0
                                                 } else 0,
                                                 showLabel = settings.showIconLabels,
-                                                iconSize = if (cols >= 5) 50.dp else 58.dp,
+                                                iconSize = tileIcon,
                                                 onClick = { onLaunchApp(entry.app, null) },
                                                 onLaunchWithView = { view -> onLaunchApp(entry.app, view) },
                                                 onLongClick = { onLongPressApp(entry.app) },
@@ -379,6 +389,7 @@ fun HomeScreen(
                                                 getCachedIcon = getCachedIcon,
                                                 loadIcon = loadIcon,
                                                 showLabel = settings.showIconLabels,
+                                                iconSize = tileIcon,
                                                 onClick = { onOpenFolder(entry.folder) },
                                                 onLongClick = { onOpenFolder(entry.folder) },
                                                 modifier = Modifier
@@ -394,7 +405,7 @@ fun HomeScreen(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                }
                 }
             }
 

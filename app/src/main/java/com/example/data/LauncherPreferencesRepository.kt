@@ -141,7 +141,7 @@ class LauncherPreferencesRepository @Inject constructor(
     val updateConfigFlow: Flow<UpdateCheckConfig> = dataStore.data.map { prefs ->
         UpdateCheckConfig(
             repoOwner = prefs[Keys.UPDATE_REPO_OWNER]?.takeIf { it.isNotBlank() } ?: "Allen4751",
-            repoName = prefs[Keys.UPDATE_REPO_NAME]?.takeIf { it.isNotBlank() } ?: "command-launcher",
+            repoName = prefs[Keys.UPDATE_REPO_NAME]?.takeIf { it.isNotBlank() } ?: "command-launcher-2",
             branch = prefs[Keys.UPDATE_BRANCH]?.takeIf { it.isNotBlank() } ?: "main",
             autoCheckEnabled = prefs[Keys.UPDATE_AUTO_CHECK] ?: true,
             checkIntervalHours = (prefs[Keys.UPDATE_INTERVAL_HOURS] ?: 12).coerceIn(1, 72),

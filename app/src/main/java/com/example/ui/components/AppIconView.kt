@@ -96,9 +96,7 @@ fun AppIconTile(
         key1 = app.componentKey,
         key2 = iconPackVersion
     ) {
-        if (value == null) {
-            value = loadIcon(app)
-        }
+        value = loadIcon(app) ?: value
     }
 
     Column(

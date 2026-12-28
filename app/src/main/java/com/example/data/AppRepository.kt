@@ -171,7 +171,7 @@ class AppRepository @Inject constructor(
                 }
             }
 
-            val drawable: Drawable? = iconPackManager.getThemedIcon(app.componentKey)
+            val drawable: Drawable? = iconPackManager.themedIconFrom(iconPackPackage, app.componentKey)
                 ?: runCatching {
                     val component = ComponentName(app.packageName, app.activityName)
                     pm.getActivityIcon(component)
