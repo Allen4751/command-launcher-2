@@ -51,7 +51,7 @@ fun WidgetPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = glass.sheetFill,
+        containerColor = MaterialTheme.colorScheme.background,
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     ) {
         Column(
@@ -103,7 +103,7 @@ fun WidgetPickerSheet(
                     items(providers, key = { "${it.providerPackage}/${it.providerClass}" }) { option ->
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                            color = MaterialTheme.colorScheme.surface,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {

@@ -12,6 +12,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -55,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -70,17 +73,16 @@ import com.example.R
 import com.example.domain.LauncherSettings
 import com.example.domain.WallpaperRotationInterval
 import com.example.domain.WallpaperSource
-import com.example.ui.theme.LocalAuraGlass
 
 /**
- * Wallpaper selector featuring:
+ * Clean opaque wallpaper selector sheet (prevents Settings text ghosting through):
  * - Bundled Aurora / Dusk / Mist art
  * - Single custom photo via zero-permission Android Photo Picker
- * - **Auto-Rotate Gallery Slideshow** (pick up to 20 images, tap any to preview, rotate 10m / 30m / 60m / 3d + Swap Now / Clear All)
+ * - **Auto-Rotate Gallery Slideshow** (up to 20 images, tap to preview, all 5 intervals visible via FlowRow)
  * - System / Live wallpaper picker
- * - Zero-lag Blur & Dim sliders (live GPU preview while dragging, single DataStore write on release) + Breathing Parallax toggle
+ * - Sleek iOS-style circular-thumb Blur & Dim sliders (live preview, single DataStore write on release)
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WallpaperPickerSheet(
     settings: LauncherSettings,
@@ -99,14 +101,12 @@ fun WallpaperPickerSheet(
     onBreathingParallaxChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
-    val glass = LocalAuraGlass.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var draftBlur by remember(settings.wallpaperBlurDp) { mutableFloatStateOf(settings.wallpaperBlurDp) }
     var draftDim by remember(settings.wallpaperDimAlpha) { mutableFloatStateOf(settings.wallpaperDimAlpha) }
 
     LaunchedEffect(Unit) {
-        // Ensure clean preview state when sheet opens
         onBlurPreview(null)
         onDimPreview(null)
     }
@@ -151,7 +151,7 @@ fun WallpaperPickerSheet(
     ModalBottomSheet(
         onDismissRequest = dismissSafely,
         sheetState = sheetState,
-        containerColor = glass.sheetFill,
+        containerColor = MaterialTheme.colorScheme.background,
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     ) {
         Column(
@@ -245,10 +245,10 @@ fun WallpaperPickerSheet(
                 }
             }
 
-            // Auto-Rotate Gallery Slideshow section
+            // Auto-Rotate Gallery Slideshow section (opaque card)
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                color = MaterialTheme.colorScheme.surface
             ) {
                 Column(
                     modifier = Modifier
@@ -295,7 +295,6 @@ fun WallpaperPickerSheet(
                         }
                     }
 
-                    // Rotation thumbnail strip + add button
                     if (settings.wallpaperRotationUris.isEmpty()) {
                         Text(
                             text = stringResource(R.string.wallpaper_rotation_empty),
@@ -389,12 +388,11 @@ fun WallpaperPickerSheet(
                         )
                     }
 
-                    // Interval selector chips: Off, 10m, 30m, 60m, 3 days
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // FlowRow ensures all 5 intervals (Off, 10m, 30m, 60m, 3 days) are visible at once
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         WallpaperRotationInterval.entries.forEach { interval ->
                             val label = when (interval) {
@@ -415,16 +413,16 @@ fun WallpaperPickerSheet(
                 }
             }
 
-            // Blur & Dim & Breathing Parallax controls
+            // Blur & Dim & Breathing Parallax controls (opaque card + crisp iOS circular sliders)
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -436,12 +434,13 @@ fun WallpaperPickerSheet(
                         )
                         Text(
                             text = "${draftBlur.toInt()} dp",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Slider(
+                    AuraSlider(
                         value = draftBlur,
+                        valueRange = 0f..28f,
                         onValueChange = {
                             draftBlur = it
                             onBlurPreview(it)
@@ -450,9 +449,10 @@ fun WallpaperPickerSheet(
                             onBlurChanged(draftBlur)
                             onBlurPreview(null)
                         },
-                        valueRange = 0f..28f,
                         modifier = Modifier.testTag("wallpaper_blur_slider")
                     )
+
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -464,12 +464,13 @@ fun WallpaperPickerSheet(
                         )
                         Text(
                             text = "${(draftDim * 100).toInt()}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Slider(
+                    AuraSlider(
                         value = draftDim,
+                        valueRange = 0f..0.65f,
                         onValueChange = {
                             draftDim = it
                             onDimPreview(it)
@@ -478,9 +479,10 @@ fun WallpaperPickerSheet(
                             onDimChanged(draftDim)
                             onDimPreview(null)
                         },
-                        valueRange = 0f..0.65f,
                         modifier = Modifier.testTag("wallpaper_dim_slider")
                     )
+
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -500,6 +502,61 @@ fun WallpaperPickerSheet(
             }
         }
     }
+}
+
+/**
+ * Clean iOS-style slider with a slim capsule track and crisp circular thumb
+ * (replaces the tall vertical Expressive M3 handle).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AuraSlider(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    inactiveColor: Color = MaterialTheme.colorScheme.surfaceVariant
+) {
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        valueRange = valueRange,
+        modifier = modifier.fillMaxWidth(),
+        thumb = {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .shadow(elevation = 3.dp, shape = CircleShape)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(0.75.dp, Color.Black.copy(alpha = 0.08f), CircleShape)
+            )
+        },
+        track = { sliderState ->
+            val fraction = ((sliderState.value - sliderState.valueRange.start) /
+                (sliderState.valueRange.endInclusive - sliderState.valueRange.start)
+                    .coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(inactiveColor),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(activeColor)
+                )
+            }
+        }
+    )
 }
 
 @Composable

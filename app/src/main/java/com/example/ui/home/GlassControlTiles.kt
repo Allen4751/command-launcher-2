@@ -293,7 +293,7 @@ fun GlassControlCenterSection(
                 tint = glass.iconLabelText,
                 modifier = Modifier.size(20.dp)
             )
-            Slider(
+            com.example.ui.settings.AuraSlider(
                 value = draftVolume,
                 onValueChange = { value ->
                     draftVolume = value
@@ -303,14 +303,10 @@ fun GlassControlCenterSection(
                     state = state.copy(mediaVolume = draftVolume.toInt())
                 },
                 valueRange = 0f..state.maxMediaVolume.toFloat(),
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = glass.accentBlue,
-                    inactiveTrackColor = glass.iconLabelText.copy(alpha = 0.18f)
-                ),
+                activeColor = glass.accentBlue,
+                inactiveColor = glass.iconLabelText.copy(alpha = 0.20f),
                 modifier = Modifier
                     .weight(1f)
-                    .height(28.dp)
                     .testTag("cc_volume_slider")
             )
             Text(

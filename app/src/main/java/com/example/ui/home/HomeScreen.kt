@@ -89,6 +89,7 @@ fun HomeScreen(
     uiState: LauncherUiState,
     appWidgetHost: android.appwidget.AppWidgetHost?,
     isEditingLayout: Boolean,
+    isOverlayActive: Boolean = false,
     onToggleEditLayout: (Boolean) -> Unit,
     getCachedIcon: (AppInfo) -> Bitmap?,
     loadIcon: suspend (AppInfo) -> Bitmap?,
@@ -141,30 +142,37 @@ fun HomeScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(settings.doubleTapLock) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        if (settings.doubleTapLock) onDoubleTapEmptySpace()
-                    },
-                    onLongPress = { onLongPressEmptySpace() }
-                )
-            }
-            .pointerInput(settings.swipeUpDrawer, settings.swipeDownNotifications) {
-                detectVerticalDragGestures(
-                    onDragStart = { accumulatedVerticalDrag.floatValue = 0f },
-                    onVerticalDrag = { _, dragAmount ->
-                        accumulatedVerticalDrag.floatValue += dragAmount
-                    },
-                    onDragEnd = {
-                        val delta = accumulatedVerticalDrag.floatValue
-                        when {
-                            delta < -100f && settings.swipeUpDrawer -> onOpenDrawer()
-                            delta > 100f && settings.swipeDownNotifications -> onSwipeDown()
+            .then(
+                if (!isOverlayActive) {
+                    Modifier
+                        .pointerInput(settings.doubleTapLock) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (settings.doubleTapLock) onDoubleTapEmptySpace()
+                                },
+                                onLongPress = { onLongPressEmptySpace() }
+                            )
                         }
-                        accumulatedVerticalDrag.floatValue = 0f
-                    }
-                )
-            }
+                        .pointerInput(settings.swipeUpDrawer, settings.swipeDownNotifications) {
+                            detectVerticalDragGestures(
+                                onDragStart = { accumulatedVerticalDrag.floatValue = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    accumulatedVerticalDrag.floatValue += dragAmount
+                                },
+                                onDragEnd = {
+                                    val delta = accumulatedVerticalDrag.floatValue
+                                    when {
+                                        delta < -100f && settings.swipeUpDrawer -> onOpenDrawer()
+                                        delta > 100f && settings.swipeDownNotifications -> onSwipeDown()
+                                    }
+                                    accumulatedVerticalDrag.floatValue = 0f
+                                }
+                            )
+                        }
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Column(
             modifier = Modifier

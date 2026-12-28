@@ -57,14 +57,14 @@ data class AuraGlassPalette(
 )
 
 val LightGlassPalette = AuraGlassPalette(
-    dockFill = Color(0x9EFFFFFF),
-    surfaceFill = Color(0xB8FFFFFF),
-    sheetFill = Color(0xD6F6F8FC),
-    drawerFill = Color(0xA6F4F7FC),
-    controlTileFill = Color(0x9EFFFFFF),
+    dockFill = Color(0xB3FFFFFF),
+    surfaceFill = Color(0xCCFFFFFF),
+    sheetFill = Color(0xF5F6F8FC),
+    drawerFill = Color(0xDCF4F7FC),
+    controlTileFill = Color(0xB5FFFFFF),
     controlTileActive = AuraBlueLight,
-    controlCenterVeil = Color(0x38EEF2FA),
-    searchPillFill = Color(0x8CE8EDF6),
+    controlCenterVeil = Color(0x42EEF2FA),
+    searchPillFill = Color(0xA6E8EDF6),
     borderHighlight = Color(0xCCFFFFFF),
     borderSubtle = Color(0x280F172A),
     iconShadowTint = Color(0x1F0F172A),
@@ -78,14 +78,14 @@ val LightGlassPalette = AuraGlassPalette(
 )
 
 val DarkGlassPalette = AuraGlassPalette(
-    dockFill = Color(0x78141B2B),
-    surfaceFill = Color(0x94161F31),
-    sheetFill = Color(0xD10E1320),
-    drawerFill = Color(0x9E0B101C),
-    controlTileFill = Color(0x781C2538),
+    dockFill = Color(0x8A141B2B),
+    surfaceFill = Color(0xA8161F31),
+    sheetFill = Color(0xF50E1320),
+    drawerFill = Color(0xDB0B101C),
+    controlTileFill = Color(0x8A1C2538),
     controlTileActive = AuraBlueDark,
-    controlCenterVeil = Color(0x47090D16),
-    searchPillFill = Color(0x80243048),
+    controlCenterVeil = Color(0x52090D16),
+    searchPillFill = Color(0x99243048),
     borderHighlight = Color(0x42FFFFFF),
     borderSubtle = Color(0x2BFFFFFF),
     iconShadowTint = Color(0x52000000),

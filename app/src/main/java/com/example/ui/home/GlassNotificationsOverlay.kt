@@ -2,6 +2,7 @@ package com.example.ui.home
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -40,6 +41,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -330,29 +332,62 @@ fun GlassNotificationCenter(
                                     modifier = Modifier.size(34.dp)
                                 )
                                 Text(
-                                    text = stringResource(R.string.notifications_permission_title),
+                                    text = stringResource(R.string.notif_restricted_title),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = glass.iconLabelText
                                 )
                                 Text(
-                                    text = stringResource(R.string.notifications_permission_desc),
+                                    text = stringResource(R.string.notif_restricted_steps),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = glass.iconLabelText.copy(alpha = 0.80f)
+                                    color = glass.iconLabelText.copy(alpha = 0.85f)
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
-                                Button(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            )
-                                        }
-                                    },
-                                    shape = CircleShape,
-                                    modifier = Modifier.testTag("grant_notification_access_button")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(stringResource(R.string.notifications_permission_cta))
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                        data = Uri.fromParts("package", context.packageName, null)
+                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("open_app_info_restricted_button")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.notif_step_app_info),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("grant_notification_access_button")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.notif_step_allow_access),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }

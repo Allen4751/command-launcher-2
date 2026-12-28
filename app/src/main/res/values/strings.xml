@@ -197,4 +197,10 @@
     <string name="cc_off">Off</string>
     <string name="cc_connected">Connected</string>
     <string name="cc_no_root_hint">Android needs root to blur its built-in OS shade. Swipe down on Home to use Aura’s blurred glass controls &amp; notifications.</string>
+
+    <!-- Android 13+ Restricted Settings Unlock Guide -->
+    <string name="notif_restricted_title">Unlock Notification Access</string>
+    <string name="notif_restricted_steps">Because Aura was installed from an APK (outside Play Store), Android blocks this switch until you allow restricted settings:\n\n1. Tap “Step 1: App Info” → tap ⋮ (top-right) → “Allow restricted settings”.\n2. Return here and tap “Step 2: Allow Access” → toggle Aura ON.</string>
+    <string name="notif_step_app_info">Step 1: App Info</string>
+    <string name="notif_step_allow_access">Step 2: Allow Access</string>
 </resources>

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -129,6 +130,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val settings = uiState.settings
     var showIconPackSheet by remember { mutableStateOf(false) }
+    var showRestrictedNotifDialog by remember { mutableStateOf(false) }
 
     val activeIconPackLabel = remember(uiState.iconPacks, settings.iconPackPackage) {
         uiState.iconPacks.firstOrNull { it.packageName == settings.iconPackPackage }?.label
@@ -208,11 +210,15 @@ fun SettingsScreen(
                                 stringResource(R.string.settings_notification_access_off)
                             },
                             onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
+                                if (uiState.hasNotificationAccess) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                } else {
+                                    showRestrictedNotifDialog = true
                                 }
                             }
                         )
@@ -587,6 +593,42 @@ fun SettingsScreen(
             onSelect = { pkg ->
                 onSelectIconPack(pkg)
                 showIconPackSheet = false
+            }
+        )
+    }
+
+    if (showRestrictedNotifDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestrictedNotifDialog = false },
+            title = { Text(stringResource(R.string.notif_restricted_title)) },
+            text = { Text(stringResource(R.string.notif_restricted_steps)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRestrictedNotifDialog = false
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }) {
+                    Text(stringResource(R.string.notif_step_allow_access))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showRestrictedNotifDialog = false
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", context.packageName, null)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        )
+                    }
+                }) {
+                    Text(stringResource(R.string.notif_step_app_info))
+                }
             }
         )
     }

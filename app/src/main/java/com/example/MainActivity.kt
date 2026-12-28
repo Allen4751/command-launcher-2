@@ -291,25 +291,40 @@ private fun AuraLauncherRoot(
                         uiState = uiState,
                         appWidgetHost = appWidgetHost,
                         isEditingLayout = isEditingLayout,
+                        isOverlayActive = isOverlayActive,
                         onToggleEditLayout = { isEditingLayout = it },
                         getCachedIcon = viewModel::getCachedIconBitmap,
                         loadIcon = viewModel::loadIconBitmap,
                         onLaunchApp = viewModel::launchApp,
-                        onLongPressApp = { contextMenuApp = it },
-                        onOpenFolder = { openedFolderId = it.id },
-                        onLongPressEmptySpace = { showEmptySpaceSheet = true },
-                        onOpenDrawer = { isDrawerOpen = true },
-                        onOpenNotifications = { isNotificationsOpen = true },
-                        onOpenSettings = { currentScreen = AppScreen.SETTINGS },
-                        onSwipeDown = {
-                            if (uiState.settings.swipeDownAction == SwipeDownAction.GLASS_NOTIFICATIONS) {
+                        onLongPressApp = { if (!isOverlayActive) contextMenuApp = it },
+                        onOpenFolder = { if (!isOverlayActive) openedFolderId = it.id },
+                        onLongPressEmptySpace = { if (!isOverlayActive) showEmptySpaceSheet = true },
+                        onOpenDrawer = {
+                            if (!isNotificationsOpen) {
+                                isDrawerOpen = true
+                            }
+                        },
+                        onOpenNotifications = {
+                            if (!isDrawerOpen) {
                                 isNotificationsOpen = true
-                            } else {
-                                viewModel.expandNotificationShade(context)
+                            }
+                        },
+                        onOpenSettings = {
+                            isDrawerOpen = false
+                            isNotificationsOpen = false
+                            currentScreen = AppScreen.SETTINGS
+                        },
+                        onSwipeDown = {
+                            if (!isDrawerOpen) {
+                                if (uiState.settings.swipeDownAction == SwipeDownAction.GLASS_NOTIFICATIONS) {
+                                    isNotificationsOpen = true
+                                } else {
+                                    viewModel.expandNotificationShade(context)
+                                }
                             }
                         },
                         onDoubleTapEmptySpace = {
-                            if (!viewModel.lockScreen()) {
+                            if (!isOverlayActive && !viewModel.lockScreen()) {
                                 showAccessibilityPrompt = true
                             }
                         },
@@ -384,10 +399,10 @@ private fun AuraLauncherRoot(
             )
         }
 
-        // Frosted-glass Notification Center overlay
+        // Frosted-glass Control & Notification Center overlay (never shown simultaneously with Drawer)
         if (currentScreen == AppScreen.HOME) {
             GlassNotificationCenter(
-                visible = isNotificationsOpen,
+                visible = isNotificationsOpen && !isDrawerOpen,
                 hasPermission = uiState.hasNotificationAccess,
                 notifications = uiState.activeNotifications,
                 appsByPackage = appsByPackage,
@@ -405,7 +420,7 @@ private fun AuraLauncherRoot(
         // App Drawer with recent apps, calculator, universal search, and A-Z fast-scroll
         if (currentScreen == AppScreen.HOME) {
             AppDrawerSheet(
-                visible = isDrawerOpen,
+                visible = isDrawerOpen && !isNotificationsOpen,
                 uiState = uiState,
                 getCachedIcon = viewModel::getCachedIconBitmap,
                 loadIcon = viewModel::loadIconBitmap,
@@ -467,9 +482,16 @@ private fun AuraLauncherRoot(
                 onDismiss = { showEmptySpaceSheet = false },
                 onOpenWidgets = { showWidgetPicker = true },
                 onOpenTheme = { showQuickThemeSheet = true },
-                onOpenSettings = { currentScreen = AppScreen.SETTINGS },
+                onOpenSettings = {
+                    isDrawerOpen = false
+                    isNotificationsOpen = false
+                    currentScreen = AppScreen.SETTINGS
+                },
                 onOpenWallpaper = { showWallpaperPicker = true },
-                onOpenNotifications = { isNotificationsOpen = true },
+                onOpenNotifications = {
+                    isDrawerOpen = false
+                    isNotificationsOpen = true
+                },
                 onToggleEditLayout = { isEditingLayout = true }
             )
         }
