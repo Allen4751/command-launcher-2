@@ -14,6 +14,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -31,21 +33,28 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.AppInfo
 import com.example.domain.AppScreen
+import com.example.domain.SwipeDownAction
 import com.example.domain.ThemeMode
 import com.example.domain.WidgetData
 import com.example.domain.WidgetProviderOption
+import com.example.service.UpdateScheduler
 import com.example.ui.drawer.AppDrawerSheet
 import com.example.ui.home.AppContextMenuOverlay
 import com.example.ui.home.EmptySpaceActionsSheet
 import com.example.ui.home.FolderOverlay
+import com.example.ui.home.GlassNotificationBanner
+import com.example.ui.home.GlassNotificationCenter
 import com.example.ui.home.HomeScreen
+import com.example.ui.home.QuickThemeSheet
 import com.example.ui.home.WallpaperLayer
 import com.example.ui.settings.HiddenAppsSheet
 import com.example.ui.settings.PinDialogMode
@@ -82,7 +91,6 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
 
-            // Sync status bar & navigation bar icon contrast with active light/dark theme
             DisposableEffect(isDark) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.isAppearanceLightStatusBars = !isDark
@@ -107,6 +115,14 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         runCatching { appWidgetHost.startListening() }
         viewModel.refreshApps()
+        viewModel.refreshStatusOnResume(this)
+        val cfg = viewModel.uiState.value.updateConfig
+        UpdateScheduler.schedule(this, cfg.autoCheckEnabled, cfg.checkIntervalHours)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshStatusOnResume(this)
     }
 
     override fun onStop() {
@@ -126,18 +142,21 @@ private fun AuraLauncherRoot(
 
     var currentScreen by remember { mutableStateOf(AppScreen.HOME) }
     var isDrawerOpen by remember { mutableStateOf(false) }
+    var isNotificationsOpen by remember { mutableStateOf(false) }
     var isEditingLayout by remember { mutableStateOf(false) }
     var openedFolderId by remember { mutableStateOf<String?>(null) }
     var contextMenuApp by remember { mutableStateOf<AppInfo?>(null) }
     var showEmptySpaceSheet by remember { mutableStateOf(false) }
+    var showQuickThemeSheet by remember { mutableStateOf(false) }
     var showWallpaperPicker by remember { mutableStateOf(false) }
     var showWidgetPicker by remember { mutableStateOf(false) }
     var showHiddenAppsSheet by remember { mutableStateOf(false) }
     var showAccessibilityPrompt by remember { mutableStateOf(false) }
     var pinDialogState by remember { mutableStateOf<Pair<PinDialogMode, () -> Unit>?>(null) }
-    var pagerScrollFraction by remember { mutableFloatStateOf(0.5f) }
+    val pagerScrollFraction = remember { mutableFloatStateOf(0.5f) }
+    var previewBlurDp by remember { mutableStateOf<Float?>(null) }
+    var previewDimAlpha by remember { mutableStateOf<Float?>(null) }
 
-    // Pending widget bind info for ACTION_APPWIDGET_BIND flow
     var pendingWidgetOption by remember { mutableStateOf<WidgetProviderOption?>(null) }
     var pendingAppWidgetId by remember { mutableStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
 
@@ -219,24 +238,45 @@ private fun AuraLauncherRoot(
     val appsByKey = remember(uiState.visibleApps) {
         uiState.visibleApps.associateBy { it.componentKey }
     }
+    val appsByPackage = remember(uiState.allApps) {
+        uiState.allApps.associateBy { it.packageName }
+    }
 
     LaunchedEffect(showWidgetPicker) {
         if (showWidgetPicker) viewModel.refreshWidgets()
     }
 
+    val isOverlayActive = isDrawerOpen || isNotificationsOpen || openedFolder != null || contextMenuApp != null
     val extraBlurDp = when {
-        isDrawerOpen -> 16f
-        openedFolder != null || contextMenuApp != null -> 14f
+        isNotificationsOpen -> 28f
+        isDrawerOpen -> 20f
+        openedFolder != null || contextMenuApp != null -> 18f
         else -> 0f
     }
+    val homeAlphaState = animateFloatAsState(
+        targetValue = when {
+            isNotificationsOpen -> 0f
+            isDrawerOpen -> 0.14f
+            else -> 1f
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "home_overlay_alpha"
+    )
+    val homeScaleState = animateFloatAsState(
+        targetValue = if (isNotificationsOpen || isDrawerOpen) 0.94f else 1f,
+        animationSpec = tween(durationMillis = 240),
+        label = "home_overlay_scale"
+    )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Live breathing wallpaper backdrop behind Home & overlays
         if (currentScreen == AppScreen.HOME) {
             WallpaperLayer(
                 settings = uiState.settings,
-                scrollFraction = pagerScrollFraction,
-                extraBlurDp = extraBlurDp
+                scrollFractionProvider = { pagerScrollFraction.floatValue },
+                extraBlurDp = extraBlurDp,
+                isOverlayActive = isOverlayActive,
+                previewBlurDp = previewBlurDp,
+                previewDimAlpha = previewDimAlpha
             )
         }
 
@@ -252,14 +292,22 @@ private fun AuraLauncherRoot(
                         appWidgetHost = appWidgetHost,
                         isEditingLayout = isEditingLayout,
                         onToggleEditLayout = { isEditingLayout = it },
+                        getCachedIcon = viewModel::getCachedIconBitmap,
                         loadIcon = viewModel::loadIconBitmap,
                         onLaunchApp = viewModel::launchApp,
                         onLongPressApp = { contextMenuApp = it },
                         onOpenFolder = { openedFolderId = it.id },
                         onLongPressEmptySpace = { showEmptySpaceSheet = true },
                         onOpenDrawer = { isDrawerOpen = true },
+                        onOpenNotifications = { isNotificationsOpen = true },
                         onOpenSettings = { currentScreen = AppScreen.SETTINGS },
-                        onSwipeDown = { viewModel.expandNotificationShade(context) },
+                        onSwipeDown = {
+                            if (uiState.settings.swipeDownAction == SwipeDownAction.GLASS_NOTIFICATIONS) {
+                                isNotificationsOpen = true
+                            } else {
+                                viewModel.expandNotificationShade(context)
+                            }
+                        },
                         onDoubleTapEmptySpace = {
                             if (!viewModel.lockScreen()) {
                                 showAccessibilityPrompt = true
@@ -268,7 +316,12 @@ private fun AuraLauncherRoot(
                         onAddPage = viewModel::addPage,
                         onResizeWidget = viewModel::resizeWidget,
                         onRemoveWidget = viewModel::removeWidget,
-                        onPagerFractionChanged = { pagerScrollFraction = it }
+                        onPagerFractionChanged = { pagerScrollFraction.floatValue = it },
+                        modifier = Modifier.graphicsLayer {
+                            alpha = homeAlphaState.value
+                            scaleX = homeScaleState.value
+                            scaleY = homeScaleState.value
+                        }
                     )
                 }
 
@@ -282,10 +335,13 @@ private fun AuraLauncherRoot(
                         onOpenWallpaperPicker = { showWallpaperPicker = true },
                         onSelectIconPack = viewModel::setIconPack,
                         onSetShowLabels = viewModel::setShowIconLabels,
+                        onSetShowBadges = viewModel::setShowNotificationBadges,
+                        onSetPerformanceMode = viewModel::setPerformanceMode,
                         onSetGridSize = viewModel::setGridSize,
                         onSetDockCount = viewModel::setDockCount,
                         onSetDrawerViewMode = viewModel::setDrawerViewMode,
                         onSetSwipeDown = viewModel::setSwipeDownNotifications,
+                        onSetSwipeDownAction = viewModel::setSwipeDownAction,
                         onSetDoubleTapLock = viewModel::setDoubleTapLock,
                         onSetSwipeUp = viewModel::setSwipeUpDrawer,
                         onOpenHiddenApps = { openHiddenAppsGuarded() },
@@ -302,17 +358,56 @@ private fun AuraLauncherRoot(
                             pinDialogState = PinDialogMode.VERIFY to {
                                 viewModel.removePin()
                             }
-                        }
+                        },
+                        onCheckForUpdates = viewModel::checkForUpdatesNow,
+                        onToggleAutoCheckUpdates = { enabled ->
+                            viewModel.setUpdateAutoCheck(context, enabled)
+                        },
+                        onSaveUpdateRepoConfig = viewModel::saveUpdateRepoConfig,
+                        onOpenReleaseUrl = viewModel::openReleaseUrl
                     )
                 }
             }
         }
 
-        // App Drawer with universal search & A-Z fast-scroll
+        // Live floating frosted-glass notification banner on Home
+        if (currentScreen == AppScreen.HOME && !isNotificationsOpen && !isDrawerOpen) {
+            GlassNotificationBanner(
+                notification = uiState.latestBannerNotification,
+                appsByPackage = appsByPackage,
+                iconPackVersion = uiState.iconPackVersion,
+                getCachedIcon = viewModel::getCachedIconBitmap,
+                loadIcon = viewModel::loadIconBitmap,
+                onOpen = viewModel::openNotification,
+                onDismiss = viewModel::dismissBanner,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
+
+        // Frosted-glass Notification Center overlay
+        if (currentScreen == AppScreen.HOME) {
+            GlassNotificationCenter(
+                visible = isNotificationsOpen,
+                hasPermission = uiState.hasNotificationAccess,
+                notifications = uiState.activeNotifications,
+                appsByPackage = appsByPackage,
+                iconPackVersion = uiState.iconPackVersion,
+                getCachedIcon = viewModel::getCachedIconBitmap,
+                loadIcon = viewModel::loadIconBitmap,
+                onDismiss = { isNotificationsOpen = false },
+                onOpenNotification = viewModel::openNotification,
+                onDismissNotification = viewModel::dismissNotification,
+                onClearAll = viewModel::clearAllNotifications,
+                onOpenSystemShade = { viewModel.expandNotificationShade(context) }
+            )
+        }
+
+        // App Drawer with recent apps, calculator, universal search, and A-Z fast-scroll
         if (currentScreen == AppScreen.HOME) {
             AppDrawerSheet(
                 visible = isDrawerOpen,
                 uiState = uiState,
+                getCachedIcon = viewModel::getCachedIconBitmap,
                 loadIcon = viewModel::loadIconBitmap,
                 onDismiss = {
                     isDrawerOpen = false
@@ -337,9 +432,10 @@ private fun AuraLauncherRoot(
             folder = openedFolder,
             appsByKey = appsByKey,
             iconPackVersion = uiState.iconPackVersion,
+            getCachedIcon = viewModel::getCachedIconBitmap,
             loadIcon = viewModel::loadIconBitmap,
             onDismiss = { openedFolderId = null },
-            onLaunchApp = viewModel::launchApp,
+            onLaunchApp = { viewModel.launchApp(it) },
             onRemoveAppFromFolder = viewModel::removeAppFromFolder,
             onRenameFolder = viewModel::renameFolder,
             onUngroupFolder = viewModel::ungroupFolder
@@ -355,7 +451,7 @@ private fun AuraLauncherRoot(
             folders = uiState.homeLayout.folders,
             isOnHome = isContextAppOnHome,
             onDismiss = { contextMenuApp = null },
-            onLaunch = viewModel::launchApp,
+            onLaunch = { viewModel.launchApp(it) },
             onAppInfo = { viewModel.openAppInfo(it.packageName) },
             onUninstall = { viewModel.uninstallApp(it.packageName) },
             onPinToDock = { viewModel.pinAppToDock(it.componentKey) },
@@ -365,14 +461,27 @@ private fun AuraLauncherRoot(
             onHideApp = { viewModel.hideApp(it.componentKey) }
         )
 
-        // Bottom sheets
+        // Long-press Empty Space Quick Menu
         if (showEmptySpaceSheet) {
             EmptySpaceActionsSheet(
                 onDismiss = { showEmptySpaceSheet = false },
-                onOpenWallpaper = { showWallpaperPicker = true },
                 onOpenWidgets = { showWidgetPicker = true },
-                onToggleEditLayout = { isEditingLayout = true },
-                onOpenSettings = { currentScreen = AppScreen.SETTINGS }
+                onOpenTheme = { showQuickThemeSheet = true },
+                onOpenSettings = { currentScreen = AppScreen.SETTINGS },
+                onOpenWallpaper = { showWallpaperPicker = true },
+                onOpenNotifications = { isNotificationsOpen = true },
+                onToggleEditLayout = { isEditingLayout = true }
+            )
+        }
+
+        if (showQuickThemeSheet) {
+            QuickThemeSheet(
+                settings = uiState.settings,
+                onDismiss = { showQuickThemeSheet = false },
+                onSetThemeMode = viewModel::setThemeMode,
+                onSetDynamicColor = viewModel::setDynamicColor,
+                onSetPerformanceMode = viewModel::setPerformanceMode,
+                onOpenWallpaperPicker = { showWallpaperPicker = true }
             )
         }
 
@@ -381,6 +490,14 @@ private fun AuraLauncherRoot(
                 settings = uiState.settings,
                 onDismiss = { showWallpaperPicker = false },
                 onSelectWallpaper = viewModel::setWallpaper,
+                onAddRotationUris = viewModel::addRotationWallpapers,
+                onRemoveRotationUri = viewModel::removeRotationWallpaper,
+                onSelectRotationIndex = viewModel::setActiveRotationIndex,
+                onClearRotationUris = viewModel::clearRotationWallpapers,
+                onSetRotationInterval = viewModel::setWallpaperRotationInterval,
+                onRotateNow = viewModel::rotateWallpaperNow,
+                onBlurPreview = { previewBlurDp = it },
+                onDimPreview = { previewDimAlpha = it },
                 onBlurChanged = viewModel::setWallpaperBlur,
                 onDimChanged = viewModel::setWallpaperDim,
                 onBreathingParallaxChanged = viewModel::setBreathingParallax

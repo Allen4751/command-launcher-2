@@ -87,7 +87,8 @@ fun FolderTile(
     showLabel: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    getCachedIcon: (AppInfo) -> Bitmap? = { null }
 ) {
     val glass = LocalAuraGlass.current
     val haptic = LocalHapticFeedback.current
@@ -131,6 +132,7 @@ fun FolderTile(
                                 MiniFolderIcon(
                                     app = app,
                                     iconPackVersion = iconPackVersion,
+                                    cachedBitmap = getCachedIcon(app),
                                     loadIcon = loadIcon
                                 )
                             } else {
@@ -167,10 +169,11 @@ fun FolderTile(
 private fun MiniFolderIcon(
     app: AppInfo,
     iconPackVersion: Int,
+    cachedBitmap: Bitmap? = null,
     loadIcon: suspend (AppInfo) -> Bitmap?
 ) {
-    val bmp by produceState<Bitmap?>(null, app.componentKey, iconPackVersion) {
-        value = loadIcon(app)
+    val bmp by produceState<Bitmap?>(cachedBitmap, app.componentKey, iconPackVersion) {
+        if (value == null) value = loadIcon(app)
     }
     Box(
         modifier = Modifier
@@ -203,7 +206,8 @@ fun FolderOverlay(
     onLaunchApp: (AppInfo) -> Unit,
     onRemoveAppFromFolder: (String, String) -> Unit,
     onRenameFolder: (String, String) -> Unit,
-    onUngroupFolder: (String) -> Unit
+    onUngroupFolder: (String) -> Unit,
+    getCachedIcon: (AppInfo) -> Bitmap? = { null }
 ) {
     BackHandler(enabled = folder != null) { onDismiss() }
 
@@ -313,6 +317,7 @@ fun FolderOverlay(
                             AppIconTile(
                                 app = app,
                                 iconPackVersion = iconPackVersion,
+                                cachedBitmap = getCachedIcon(app),
                                 loadIcon = loadIcon,
                                 showLabel = true,
                                 iconSize = 56.dp,

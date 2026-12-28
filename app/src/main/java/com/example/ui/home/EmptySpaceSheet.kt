@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DashboardCustomize
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.Widgets
@@ -30,22 +32,25 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.LocalAuraGlass
 
 /**
- * Quick action sheet shown on empty home space long-press:
- * Wallpaper, Widgets, Edit Layout, and Home Settings.
+ * Long-press empty home space quick menu:
+ * Widgets, Theme, Launcher Settings, Wallpaper, Notifications, and Edit Layout.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EmptySpaceActionsSheet(
     onDismiss: () -> Unit,
-    onOpenWallpaper: () -> Unit,
     onOpenWidgets: () -> Unit,
-    onToggleEditLayout: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenTheme: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenWallpaper: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onToggleEditLayout: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val glass = LocalAuraGlass.current
@@ -65,11 +70,40 @@ fun EmptySpaceActionsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Customize Home",
+                text = stringResource(R.string.customize_home_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(bottom = 4.dp)
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                QuickActionTile(
+                    icon = Icons.Outlined.Widgets,
+                    label = stringResource(R.string.action_widgets),
+                    onClick = { onDismiss(); onOpenWidgets() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("empty_action_widgets")
+                )
+                QuickActionTile(
+                    icon = Icons.Outlined.Palette,
+                    label = stringResource(R.string.action_theme),
+                    onClick = { onDismiss(); onOpenTheme() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("empty_action_theme")
+                )
+                QuickActionTile(
+                    icon = Icons.Outlined.Settings,
+                    label = stringResource(R.string.action_launcher_settings),
+                    onClick = { onDismiss(); onOpenSettings() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("empty_action_settings")
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -83,18 +117,13 @@ fun EmptySpaceActionsSheet(
                         .testTag("empty_action_wallpaper")
                 )
                 QuickActionTile(
-                    icon = Icons.Outlined.Widgets,
-                    label = stringResource(R.string.action_widgets),
-                    onClick = { onDismiss(); onOpenWidgets() },
+                    icon = Icons.Outlined.Notifications,
+                    label = stringResource(R.string.action_notifications),
+                    onClick = { onDismiss(); onOpenNotifications() },
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("empty_action_widgets")
+                        .testTag("empty_action_notifications")
                 )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
                 QuickActionTile(
                     icon = Icons.Outlined.DashboardCustomize,
                     label = stringResource(R.string.action_edit_layout),
@@ -102,14 +131,6 @@ fun EmptySpaceActionsSheet(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("empty_action_edit")
-                )
-                QuickActionTile(
-                    icon = Icons.Outlined.Settings,
-                    label = stringResource(R.string.action_home_settings),
-                    onClick = { onDismiss(); onOpenSettings() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("empty_action_settings")
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -126,16 +147,16 @@ private fun QuickActionTile(
 ) {
     Surface(
         modifier = modifier
-            .height(92.dp)
+            .height(94.dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
         tonalElevation = 1.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 8.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -143,13 +164,15 @@ private fun QuickActionTile(
                 imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 2
             )
         }
     }

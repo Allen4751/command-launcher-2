@@ -1,0 +1,542 @@
+package com.example.ui.home
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.domain.AppInfo
+import com.example.domain.LauncherNotification
+import com.example.ui.components.SquircleIconImage
+import com.example.ui.theme.LocalAuraGlass
+import com.example.ui.theme.frostedGlass
+import kotlinx.coroutines.delay
+
+/**
+ * Floating iOS-style frosted-glass notification banner shown at the top of Home
+ * when a new notification arrives (powered by AuraNotificationListenerService).
+ */
+@Composable
+fun GlassNotificationBanner(
+    notification: LauncherNotification?,
+    appsByPackage: Map<String, AppInfo>,
+    iconPackVersion: Int,
+    getCachedIcon: (AppInfo) -> Bitmap?,
+    loadIcon: suspend (AppInfo) -> Bitmap?,
+    onOpen: (LauncherNotification) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalAuraGlass.current
+    var dragUp by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(notification?.key) {
+        if (notification != null) {
+            delay(4500L)
+            onDismiss()
+        }
+    }
+
+    AnimatedVisibility(
+        visible = notification != null,
+        enter = fadeIn() + slideInVertically(
+            initialOffsetY = { -it },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        ),
+        exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        val current = notification ?: return@AnimatedVisibility
+        val app = appsByPackage[current.packageName]
+        val bmp by produceState<Bitmap?>(
+            initialValue = app?.let(getCachedIcon),
+            key1 = current.packageName,
+            key2 = iconPackVersion
+        ) {
+            if (value == null && app != null) value = loadIcon(app)
+        }
+
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth()
+                    .pointerInput(current.key) {
+                        detectVerticalDragGestures(
+                            onDragStart = { dragUp = 0f },
+                            onVerticalDrag = { _, dy -> dragUp += dy },
+                            onDragEnd = {
+                                if (dragUp < -36f) onDismiss()
+                                dragUp = 0f
+                            }
+                        )
+                    }
+                    .frostedGlass(
+                        shape = RoundedCornerShape(26.dp),
+                        fillColor = glass.surfaceFill,
+                        borderColor = glass.borderHighlight,
+                        elevation = 16.dp,
+                        sheenAlpha = 0.22f
+                    )
+                    .clickable { onOpen(current) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("glass_notification_banner"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SquircleIconImage(
+                    bitmap = bmp,
+                    label = current.appName,
+                    iconSize = 38.dp
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = current.title,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = formatRelativeTime(current.timestamp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
+                    if (current.text.isNotBlank()) {
+                        Text(
+                            text = current.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Dismiss notification banner",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-screen iPhone-inspired translucent Control & Notification Center overlay.
+ * Lets Aura's real GPU-blurred wallpaper glow directly through the glass veil behind
+ * live Quick Control tiles (Wi-Fi, Data, Bluetooth, Airplane, Torch, Rotate, Sound, Volume)
+ * and frosted Notification cards — zero root access required.
+ */
+@Composable
+fun GlassNotificationCenter(
+    visible: Boolean,
+    hasPermission: Boolean,
+    notifications: List<LauncherNotification>,
+    appsByPackage: Map<String, AppInfo>,
+    iconPackVersion: Int,
+    getCachedIcon: (AppInfo) -> Bitmap?,
+    loadIcon: suspend (AppInfo) -> Bitmap?,
+    onDismiss: () -> Unit,
+    onOpenNotification: (LauncherNotification) -> Unit,
+    onDismissNotification: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onOpenSystemShade: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(enabled = visible) { onDismiss() }
+
+    val context = LocalContext.current
+    val glass = LocalAuraGlass.current
+    var dragUp by remember { mutableFloatStateOf(0f) }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+            slideInVertically(
+                initialOffsetY = { -it / 3 },
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ),
+        exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 3 }),
+        modifier = modifier.fillMaxSize()
+    ) {
+        // Lightweight translucent veil so the blurred wallpaper underneath visibly shines through like iOS
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(glass.controlCenterVeil)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp)
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // iOS-style frosted Control Center (Clock + Connectivity + Torch + Volume)
+                    item(key = "cc_panel") {
+                        GlassControlCenterSection(
+                            onOpenSystemShade = {
+                                onDismiss()
+                                onOpenSystemShade()
+                            }
+                        )
+                    }
+
+                    // Notifications section header
+                    item(key = "notif_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp, start = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.notifications_title),
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = glass.iconLabelText
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (hasPermission && notifications.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = onClearAll,
+                                        modifier = Modifier.testTag("notifications_clear_all")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.notifications_clear_all),
+                                            color = glass.iconLabelText
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = onDismiss) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = stringResource(R.string.action_done),
+                                        tint = glass.iconLabelText
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!hasPermission) {
+                        item(key = "notif_permission_card") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .frostedGlass(
+                                        shape = RoundedCornerShape(26.dp),
+                                        fillColor = glass.controlTileFill,
+                                        borderColor = glass.borderHighlight,
+                                        elevation = 6.dp,
+                                        sheenAlpha = 0.20f
+                                    )
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = glass.accentBlue,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.notifications_permission_title),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = glass.iconLabelText
+                                )
+                                Text(
+                                    text = stringResource(R.string.notifications_permission_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = glass.iconLabelText.copy(alpha = 0.80f)
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier.testTag("grant_notification_access_button")
+                                ) {
+                                    Text(stringResource(R.string.notifications_permission_cta))
+                                }
+                            }
+                        }
+                    } else if (notifications.isEmpty()) {
+                        item(key = "notif_empty") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .frostedGlass(
+                                        shape = RoundedCornerShape(24.dp),
+                                        fillColor = glass.controlTileFill,
+                                        borderColor = glass.borderHighlight,
+                                        elevation = 4.dp,
+                                        sheenAlpha = 0.16f
+                                    )
+                                    .padding(vertical = 24.dp, horizontal = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsNone,
+                                    contentDescription = null,
+                                    tint = glass.iconLabelText.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(30.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.notifications_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = glass.iconLabelText.copy(alpha = 0.82f)
+                                )
+                            }
+                        }
+                    } else {
+                        items(notifications, key = { it.key }) { item ->
+                            GlassNotificationCard(
+                                notification = item,
+                                app = appsByPackage[item.packageName],
+                                iconPackVersion = iconPackVersion,
+                                getCachedIcon = getCachedIcon,
+                                loadIcon = loadIcon,
+                                onOpen = {
+                                    onDismiss()
+                                    onOpenNotification(item)
+                                },
+                                onDismiss = { onDismissNotification(item.key) }
+                            )
+                        }
+                    }
+
+                    // Honest explanation of Android's no-root boundary
+                    item(key = "no_root_note") {
+                        Text(
+                            text = stringResource(R.string.cc_no_root_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = glass.iconLabelText.copy(alpha = 0.68f),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                // Bottom drag handle to close
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragStart = { dragUp = 0f },
+                                onVerticalDrag = { _, dy -> dragUp += dy },
+                                onDragEnd = {
+                                    if (dragUp < -48f) onDismiss()
+                                    dragUp = 0f
+                                }
+                            )
+                        }
+                        .clickable { onDismiss() }
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 5.dp)
+                            .clip(CircleShape)
+                            .background(glass.iconLabelText.copy(alpha = 0.45f))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassNotificationCard(
+    notification: LauncherNotification,
+    app: AppInfo?,
+    iconPackVersion: Int,
+    getCachedIcon: (AppInfo) -> Bitmap?,
+    loadIcon: suspend (AppInfo) -> Bitmap?,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val glass = LocalAuraGlass.current
+    val bmp by produceState<Bitmap?>(
+        initialValue = app?.let(getCachedIcon),
+        key1 = notification.packageName,
+        key2 = iconPackVersion
+    ) {
+        if (value == null && app != null) value = loadIcon(app)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .frostedGlass(
+                shape = RoundedCornerShape(24.dp),
+                fillColor = glass.controlTileFill,
+                borderColor = glass.borderHighlight,
+                elevation = 4.dp,
+                sheenAlpha = 0.18f
+            )
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SquircleIconImage(
+            bitmap = bmp,
+            label = notification.appName,
+            iconSize = 40.dp
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = notification.appName.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = glass.iconLabelText.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = formatRelativeTime(notification.timestamp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = glass.iconLabelText.copy(alpha = 0.72f)
+                )
+            }
+            Text(
+                text = notification.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = glass.iconLabelText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (notification.text.isNotBlank()) {
+                Text(
+                    text = notification.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = glass.iconLabelText.copy(alpha = 0.80f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (notification.isClearable) {
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Dismiss notification",
+                    tint = glass.iconLabelText.copy(alpha = 0.78f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun formatRelativeTime(timestampMillis: Long): String {
+    val diffSec = ((System.currentTimeMillis() - timestampMillis) / 1000L).coerceAtLeast(0L)
+    return when {
+        diffSec < 60 -> "now"
+        diffSec < 3600 -> "${diffSec / 60}m"
+        diffSec < 86_400 -> "${diffSec / 3600}h"
+        else -> "${diffSec / 86_400}d"
+    }
+}

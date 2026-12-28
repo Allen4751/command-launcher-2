@@ -1,6 +1,7 @@
 package com.example.ui.home
 
 import android.graphics.Bitmap
+import android.view.View
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -26,9 +27,12 @@ import com.example.ui.theme.frostedGlass
 @Composable
 fun DockBar(
     dockApps: List<AppInfo>,
+    badgeCounts: Map<String, Int>,
+    showBadges: Boolean,
     iconPackVersion: Int,
+    getCachedIcon: (AppInfo) -> Bitmap?,
     loadIcon: suspend (AppInfo) -> Bitmap?,
-    onLaunchApp: (AppInfo) -> Unit,
+    onLaunchApp: (AppInfo, View?) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -50,7 +54,7 @@ fun DockBar(
                     shape = dockShape,
                     fillColor = glass.dockFill,
                     borderColor = glass.borderHighlight,
-                    elevation = 14.dp,
+                    elevation = 12.dp,
                     borderWidth = 0.85.dp,
                     sheenAlpha = 0.18f
                 )
@@ -63,10 +67,13 @@ fun DockBar(
                 AppIconTile(
                     app = app,
                     iconPackVersion = iconPackVersion,
+                    cachedBitmap = getCachedIcon(app),
                     loadIcon = loadIcon,
+                    badgeCount = if (showBadges) badgeCounts[app.packageName] ?: 0 else 0,
                     showLabel = false,
                     iconSize = 56.dp,
-                    onClick = { onLaunchApp(app) },
+                    onClick = { onLaunchApp(app, null) },
+                    onLaunchWithView = { view -> onLaunchApp(app, view) },
                     onLongClick = { onLongPressApp(app) },
                     modifier = Modifier
                         .weight(1f)

@@ -99,7 +99,7 @@
     <string name="settings_default_launcher_active">Aura is your default launcher</string>
     <string name="settings_default_launcher_inactive">Tap to set Aura as your home screen</string>
     <string name="settings_about_version">Version 1.0.0</string>
-    <string name="settings_about_font">Typography: Inter (SIL OFL) — swappable in Type.kt</string>
+    <string name="settings_about_font">Typography: Inter (400/500/600/700, SIL OFL) — swappable in Type.kt</string>
     <string name="settings_about_architecture">Kotlin • Jetpack Compose • Hilt • DataStore</string>
 
     <!-- PIN Lock -->
@@ -111,4 +111,90 @@
     <string name="hidden_apps_empty">No hidden apps yet. Long-press any icon on Home or in the drawer to hide it.</string>
     <string name="accessibility_prompt_lock">Enable Aura Gesture Actions in Accessibility settings to lock your screen with a double-tap.</string>
     <string name="back">Back</string>
+
+    <!-- Glass Notifications -->
+    <string name="notification_listener_label">Aura Glass Notifications</string>
+    <string name="notifications_title">Notifications</string>
+    <string name="notifications_clear_all">Clear All</string>
+    <string name="notifications_empty">No active notifications</string>
+    <string name="notifications_permission_title">Enable Glass Notifications</string>
+    <string name="notifications_permission_desc">Allow Notification Access so Aura can render frosted-glass banners, unread icon badges, and a glass notification center. Android does not let launchers restyle the system shade itself.</string>
+    <string name="notifications_permission_cta">Grant Access</string>
+    <string name="notifications_open_system_shade">Open System Shade</string>
+    <string name="action_notifications">Notifications</string>
+    <string name="action_theme">Theme</string>
+    <string name="action_launcher_settings">Launcher Settings</string>
+
+    <!-- Wallpaper Rotation -->
+    <string name="wallpaper_rotation_title">Auto-Rotate Wallpapers</string>
+    <string name="wallpaper_rotation_add_photos">Add Gallery Photos</string>
+    <string name="wallpaper_rotation_next_now">Swap Now</string>
+    <string name="wallpaper_rotation_empty">Pick 2+ photos from your gallery to automatically rotate your home wallpaper.</string>
+    <string name="wallpaper_rotation_off">Off</string>
+    <string name="wallpaper_rotation_10m">10 min</string>
+    <string name="wallpaper_rotation_30m">30 min</string>
+    <string name="wallpaper_rotation_60m">60 min</string>
+    <string name="wallpaper_rotation_3d">3 days</string>
+    <string name="wallpaper_rotation_clear">Clear All</string>
+    <string name="wallpaper_rotation_tap_hint">Tap a photo to preview it now. Long list auto-rotates on your schedule.</string>
+    <string name="settings_wallpaper_customize">Customize</string>
+    <string name="settings_wallpaper_rotation_active">Auto-rotate: %1$s (%2$d photos)</string>
+
+    <!-- Settings Extras & Performance -->
+    <string name="settings_use_as_default">Use as default launcher</string>
+    <string name="settings_show_badges">Notification Badges</string>
+    <string name="settings_performance_mode">Performance Mode (Max FPS)</string>
+    <string name="settings_performance_mode_desc">Reduces continuous blur and pauses idle parallax for ultra-smooth 120Hz scrolling and battery life.</string>
+    <string name="settings_notification_access">Glass Notification Access</string>
+    <string name="settings_notification_access_on">Active — glass banners &amp; badges enabled</string>
+    <string name="settings_notification_access_off">Tap to enable glass notifications &amp; badges</string>
+    <string name="settings_swipe_down_action">Swipe Down Action</string>
+    <string name="swipe_down_glass">Glass Notifications</string>
+    <string name="swipe_down_system">System Shade</string>
+    <string name="settings_section_quick_status">Quick Setup</string>
+
+    <!-- Spotlight Extras -->
+    <string name="drawer_recents_title">Recent</string>
+    <string name="search_section_calculator">Calculator</string>
+    <string name="search_calculator_copy_hint">Tap to copy</string>
+    <string name="search_calculator_copied">Copied to clipboard</string>
+    <string name="theme_picker_title">Theme</string>
+    <string name="customize_home_title">Customize Home</string>
+
+    <!-- Updates -->
+    <string name="settings_section_updates">Updates</string>
+    <string name="updates_check_now">Check for Updates</string>
+    <string name="updates_checking">Checking GitHub in background…</string>
+    <string name="updates_up_to_date">Aura is up to date (v%1$s)</string>
+    <string name="updates_available_title">Update available: v%1$s</string>
+    <string name="updates_config_updated">Synced %1$d KB of lightweight config updates (no APK download needed).</string>
+    <string name="updates_download_release">View Release / Download</string>
+    <string name="updates_auto_check">Background Update Checks</string>
+    <string name="updates_auto_check_desc">Silently check Git every %1$d hours via JobScheduler</string>
+    <string name="updates_repo_config">Git Repository</string>
+    <string name="updates_repo_dialog_title">Update Repository</string>
+    <string name="updates_repo_owner_hint">Owner / Username (e.g. Allen4751)</string>
+    <string name="updates_repo_name_hint">Repository (e.g. command-launcher)</string>
+    <string name="updates_repo_branch_hint">Branch (e.g. main)</string>
+    <string name="updates_last_checked">Last checked: %1$s</string>
+    <string name="updates_never_checked">Not checked yet</string>
+    <string name="updates_changed_parts">Changed parts</string>
+    <string name="updates_policy_note">Checks only small JSON metadata and ETag diffs in the background. Compiled app updates install through signed Android releases (dynamic code patching is disabled by Android security policy).</string>
+    <string name="updates_channel_name">Launcher Updates</string>
+    <string name="updates_channel_desc">Alerts when a new Aura release or lightweight config update is pushed to Git.</string>
+
+    <!-- Glass Control Center -->
+    <string name="cc_wifi">Wi‑Fi</string>
+    <string name="cc_mobile_data">Data</string>
+    <string name="cc_bluetooth">Bluetooth</string>
+    <string name="cc_airplane">Airplane</string>
+    <string name="cc_flashlight">Torch</string>
+    <string name="cc_rotate">Auto‑Rotate</string>
+    <string name="cc_sound">Sound</string>
+    <string name="cc_system_tiles">System Shade</string>
+    <string name="cc_volume">Volume</string>
+    <string name="cc_on">On</string>
+    <string name="cc_off">Off</string>
+    <string name="cc_connected">Connected</string>
+    <string name="cc_no_root_hint">Android needs root to blur its built-in OS shade. Swipe down on Home to use Aura’s blurred glass controls &amp; notifications.</string>
 </resources>

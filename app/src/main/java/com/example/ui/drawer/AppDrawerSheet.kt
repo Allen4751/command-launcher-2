@@ -1,6 +1,11 @@
 package com.example.ui.drawer
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
+import android.view.View
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -27,9 +32,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -41,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Lock
@@ -64,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -84,20 +91,22 @@ import kotlinx.coroutines.launch
 /**
  * Full-screen frosted App Drawer sliding up with spring physics.
  * Features:
- * - Top frosted universal search bar (Apps + Contacts + Settings shortcuts + Web search)
- * - Switchable clean Grid view and Alphabetical List view with A-Z fast-scroll index
- * - Quick access to Hidden Apps (PIN-gated if configured)
+ * - Recently opened apps strip for instant muscle memory
+ * - Universal search (Apps + instant Calculator + Contacts + Settings shortcuts + Web search)
+ * - Grid view and Alphabetical List view with A-Z fast-scroll rail
+ * - Unread notification badges & synchronous LRU cached icons
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppDrawerSheet(
     visible: Boolean,
     uiState: LauncherUiState,
+    getCachedIcon: (AppInfo) -> Bitmap?,
     loadIcon: suspend (AppInfo) -> Bitmap?,
     onDismiss: () -> Unit,
     onQueryChange: (String) -> Unit,
     onToggleViewMode: (DrawerViewMode) -> Unit,
-    onLaunchApp: (AppInfo) -> Unit,
+    onLaunchApp: (AppInfo, View?) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     onOpenContact: (SearchItem.ContactItem) -> Unit,
     onRequestContactsPermission: () -> Unit,
@@ -114,9 +123,11 @@ fun AppDrawerSheet(
         }
     }
 
+    val context = LocalContext.current
     val glass = LocalAuraGlass.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val showBadges = uiState.settings.showNotificationBadges
 
     val filteredApps = remember(uiState.visibleApps, uiState.searchQuery) {
         val q = uiState.searchQuery.trim().lowercase()
@@ -131,9 +142,10 @@ fun AppDrawerSheet(
     }
     val indexLetters = remember(groupedApps) { groupedApps.keys.toList() }
 
-    val letterToListIndex = remember(groupedApps) {
+    val hasRecents = uiState.recentApps.isNotEmpty()
+    val letterToListIndex = remember(groupedApps, hasRecents) {
         val map = mutableMapOf<Char, Int>()
-        var cursor = 0
+        var cursor = if (hasRecents) 1 else 0
         groupedApps.forEach { (letter, apps) ->
             map[letter] = cursor
             cursor += 1 + apps.size
@@ -159,7 +171,7 @@ fun AppDrawerSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(glass.sheetFill)
+                .background(glass.drawerFill)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
@@ -169,7 +181,7 @@ fun AppDrawerSheet(
                     .fillMaxSize()
                     .padding(horizontal = 16.dp)
             ) {
-                // Drag grabber pill
+                // Grabber handle
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -185,7 +197,7 @@ fun AppDrawerSheet(
                     )
                 }
 
-                // Header row: Large title + view mode toggle + hidden apps button + close
+                // Header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -252,7 +264,7 @@ fun AppDrawerSheet(
                     }
                 }
 
-                // Frosted universal search pill
+                // Universal search pill
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -305,9 +317,7 @@ fun AppDrawerSheet(
                         )
                     }
                     if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onQueryChange("") }
-                        ) {
+                        IconButton(onClick = { onQueryChange("") }) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = stringResource(R.string.drawer_clear_search),
@@ -320,18 +330,26 @@ fun AppDrawerSheet(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Universal Search Results mode vs Browse mode
                 if (uiState.searchQuery.isNotBlank()) {
                     UniversalSearchResults(
                         query = uiState.searchQuery,
+                        calculatorResult = uiState.calculatorResult,
                         apps = filteredApps,
+                        badgeCounts = uiState.notificationBadgeCounts,
+                        showBadges = showBadges,
                         contacts = uiState.contactResults,
                         settingsShortcuts = uiState.settingResults,
                         hasContactsPermission = uiState.hasContactsPermission,
                         iconPackVersion = uiState.iconPackVersion,
+                        getCachedIcon = getCachedIcon,
                         loadIcon = loadIcon,
-                        onLaunchApp = { app ->
-                            onLaunchApp(app)
+                        onCopyCalculator = { result ->
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Aura Calculator", result))
+                            Toast.makeText(context, R.string.search_calculator_copied, Toast.LENGTH_SHORT).show()
+                        },
+                        onLaunchApp = { app, view ->
+                            onLaunchApp(app, view)
                             onDismiss()
                         },
                         onLongPressApp = onLongPressApp,
@@ -342,8 +360,9 @@ fun AppDrawerSheet(
                         modifier = Modifier.weight(1f)
                     )
                 } else if (uiState.settings.drawerViewMode == DrawerViewMode.GRID) {
+                    val cols = uiState.settings.gridColumns.coerceIn(4, 5)
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(uiState.settings.gridColumns.coerceIn(4, 5)),
+                        columns = GridCells.Fixed(cols),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -352,17 +371,40 @@ fun AppDrawerSheet(
                             .fillMaxWidth()
                             .testTag("drawer_apps_grid")
                     ) {
+                        if (uiState.recentApps.isNotEmpty()) {
+                            item(span = { GridItemSpan(cols) }, key = "recent_apps_section") {
+                                RecentAppsRow(
+                                    recentApps = uiState.recentApps,
+                                    badgeCounts = uiState.notificationBadgeCounts,
+                                    showBadges = showBadges,
+                                    iconPackVersion = uiState.iconPackVersion,
+                                    getCachedIcon = getCachedIcon,
+                                    loadIcon = loadIcon,
+                                    onLaunchApp = { app, view ->
+                                        onLaunchApp(app, view)
+                                        onDismiss()
+                                    },
+                                    onLongPressApp = onLongPressApp
+                                )
+                            }
+                        }
                         items(filteredApps, key = { it.componentKey }) { app ->
                             AppIconTile(
                                 app = app,
                                 iconPackVersion = uiState.iconPackVersion,
+                                cachedBitmap = getCachedIcon(app),
                                 loadIcon = loadIcon,
+                                badgeCount = if (showBadges) uiState.notificationBadgeCounts[app.packageName] ?: 0 else 0,
                                 showLabel = true,
                                 iconSize = 56.dp,
                                 useWallpaperLabelShadow = false,
                                 labelColor = MaterialTheme.colorScheme.onSurface,
                                 onClick = {
-                                    onLaunchApp(app)
+                                    onLaunchApp(app, null)
+                                    onDismiss()
+                                },
+                                onLaunchWithView = { view ->
+                                    onLaunchApp(app, view)
                                     onDismiss()
                                 },
                                 onLongClick = { onLongPressApp(app) }
@@ -370,7 +412,6 @@ fun AppDrawerSheet(
                         }
                     }
                 } else {
-                    // Alphabetical List view with A-Z fast-scroll rail
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         LazyColumn(
                             state = listState,
@@ -379,6 +420,24 @@ fun AppDrawerSheet(
                                 .fillMaxSize()
                                 .testTag("drawer_apps_list")
                         ) {
+                            if (uiState.recentApps.isNotEmpty()) {
+                                item(key = "recent_apps_list_section") {
+                                    RecentAppsRow(
+                                        recentApps = uiState.recentApps,
+                                        badgeCounts = uiState.notificationBadgeCounts,
+                                        showBadges = showBadges,
+                                        iconPackVersion = uiState.iconPackVersion,
+                                        getCachedIcon = getCachedIcon,
+                                        loadIcon = loadIcon,
+                                        onLaunchApp = { app, view ->
+                                            onLaunchApp(app, view)
+                                            onDismiss()
+                                        },
+                                        onLongPressApp = onLongPressApp,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
+                                }
+                            }
                             groupedApps.forEach { (letter, apps) ->
                                 item(key = "header_$letter") {
                                     Text(
@@ -397,10 +456,12 @@ fun AppDrawerSheet(
                                 items(apps, key = { it.componentKey }) { app ->
                                     AppListRow(
                                         app = app,
+                                        badgeCount = if (showBadges) uiState.notificationBadgeCounts[app.packageName] ?: 0 else 0,
                                         iconPackVersion = uiState.iconPackVersion,
+                                        cachedBitmap = getCachedIcon(app),
                                         loadIcon = loadIcon,
                                         onClick = {
-                                            onLaunchApp(app)
+                                            onLaunchApp(app, null)
                                             onDismiss()
                                         },
                                         onLongClick = { onLongPressApp(app) }
@@ -426,17 +487,75 @@ fun AppDrawerSheet(
     }
 }
 
+@Composable
+private fun RecentAppsRow(
+    recentApps: List<AppInfo>,
+    badgeCounts: Map<String, Int>,
+    showBadges: Boolean,
+    iconPackVersion: Int,
+    getCachedIcon: (AppInfo) -> Bitmap?,
+    loadIcon: suspend (AppInfo) -> Bitmap?,
+    onLaunchApp: (AppInfo, View?) -> Unit,
+    onLongPressApp: (AppInfo) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalAuraGlass.current
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.drawer_recents_title).uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .frostedGlass(
+                    shape = RoundedCornerShape(22.dp),
+                    fillColor = glass.surfaceFill.copy(alpha = 0.65f),
+                    borderColor = glass.borderHighlight.copy(alpha = 0.65f),
+                    elevation = 2.dp
+                )
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            recentApps.forEach { app ->
+                AppIconTile(
+                    app = app,
+                    iconPackVersion = iconPackVersion,
+                    cachedBitmap = getCachedIcon(app),
+                    loadIcon = loadIcon,
+                    badgeCount = if (showBadges) badgeCounts[app.packageName] ?: 0 else 0,
+                    showLabel = true,
+                    iconSize = 48.dp,
+                    useWallpaperLabelShadow = false,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    onClick = { onLaunchApp(app, null) },
+                    onLaunchWithView = { view -> onLaunchApp(app, view) },
+                    onLongClick = { onLongPressApp(app) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppListRow(
     app: AppInfo,
+    badgeCount: Int,
     iconPackVersion: Int,
+    cachedBitmap: Bitmap?,
     loadIcon: suspend (AppInfo) -> Bitmap?,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val bmp by produceState<Bitmap?>(null, app.componentKey, iconPackVersion) {
-        value = loadIcon(app)
+    val bmp by produceState<Bitmap?>(cachedBitmap, app.componentKey, iconPackVersion) {
+        if (value == null) value = loadIcon(app)
     }
     Row(
         modifier = Modifier
@@ -456,19 +575,39 @@ private fun AppListRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+        if (badgeCount > 0) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error)
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onError
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun UniversalSearchResults(
     query: String,
+    calculatorResult: SearchItem.CalculatorResult?,
     apps: List<AppInfo>,
+    badgeCounts: Map<String, Int>,
+    showBadges: Boolean,
     contacts: List<SearchItem.ContactItem>,
     settingsShortcuts: List<SearchItem.SettingShortcut>,
     hasContactsPermission: Boolean,
     iconPackVersion: Int,
+    getCachedIcon: (AppInfo) -> Bitmap?,
     loadIcon: suspend (AppInfo) -> Bitmap?,
-    onLaunchApp: (AppInfo) -> Unit,
+    onCopyCalculator: (String) -> Unit,
+    onLaunchApp: (AppInfo, View?) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     onOpenContact: (SearchItem.ContactItem) -> Unit,
     onRequestContactsPermission: () -> Unit,
@@ -481,14 +620,55 @@ private fun UniversalSearchResults(
         contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (calculatorResult != null) {
+            item(key = "calc_result") {
+                SearchSectionTitle(stringResource(R.string.search_section_calculator))
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onCopyCalculator(calculatorResult.formattedResult) }
+                        .testTag("search_calculator_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Calculate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "= ${calculatorResult.formattedResult}",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "${calculatorResult.expression} • ${stringResource(R.string.search_calculator_copy_hint)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (apps.isNotEmpty()) {
             item { SearchSectionTitle(stringResource(R.string.search_section_apps)) }
             items(apps.take(8), key = { "search_app_${it.componentKey}" }) { app ->
                 AppListRow(
                     app = app,
+                    badgeCount = if (showBadges) badgeCounts[app.packageName] ?: 0 else 0,
                     iconPackVersion = iconPackVersion,
+                    cachedBitmap = getCachedIcon(app),
                     loadIcon = loadIcon,
-                    onClick = { onLaunchApp(app) },
+                    onClick = { onLaunchApp(app, null) },
                     onLongClick = { onLongPressApp(app) }
                 )
             }

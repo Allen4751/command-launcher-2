@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.app.ActivityOptions
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -15,6 +16,8 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.LruCache
+import android.view.View
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import com.example.domain.AppInfo
@@ -25,14 +28,14 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.ceil
 
 /**
- * Loads launchable apps, renders crisp squircle-ready bitmaps (with optional icon pack overrides),
- * monitors package installs/updates/removals, and exposes installed AppWidget providers.
+ * High-performance app repository using a memory-bounded [LruCache] for rendered icon bitmaps,
+ * background pre-warming for instant first-frame icons, live package change monitoring,
+ * and smooth scale-up app launch transitions.
  */
 @Singleton
 class AppRepository @Inject constructor(
@@ -40,8 +43,17 @@ class AppRepository @Inject constructor(
     private val iconPackManager: IconPackManager
 ) {
     private val pm: PackageManager = context.packageManager
-    private val iconBitmapCache = ConcurrentHashMap<String, Bitmap>()
-    private val targetIconSizePx = (context.resources.displayMetrics.density * 68f).toInt().coerceIn(96, 256)
+    private val maxCacheKb = ((Runtime.getRuntime().maxMemory() / 1024L) / 10L)
+        .toInt()
+        .coerceIn(8 * 1024, 32 * 1024)
+
+    private val iconBitmapCache = object : LruCache<String, Bitmap>(maxCacheKb) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+
+    private val targetIconSizePx = (context.resources.displayMetrics.density * 62f)
+        .toInt()
+        .coerceIn(96, 192)
 
     suspend fun loadInstalledApps(): List<AppInfo> = withContext(Dispatchers.IO) {
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -58,7 +70,6 @@ class AppRepository @Inject constructor(
             .mapNotNull { info ->
                 val activityInfo = info.activityInfo ?: return@mapNotNull null
                 val pkg = activityInfo.packageName ?: return@mapNotNull null
-                // Hide Aura itself from cluttering the home grid / drawer
                 if (pkg == context.packageName) return@mapNotNull null
                 val cls = activityInfo.name ?: return@mapNotNull null
                 val label = runCatching { info.loadLabel(pm).toString() }.getOrDefault(pkg)
@@ -77,8 +88,15 @@ class AppRepository @Inject constructor(
     }
 
     /**
-     * Emits Unit whenever an app is installed, removed, or updated on the device.
+     * Pre-renders visible apps into the LRU cache on a background thread so home/drawer scrolling stays silky.
      */
+    suspend fun preloadIcons(apps: List<AppInfo>, iconPackPackage: String?) =
+        withContext(Dispatchers.Default) {
+            apps.take(40).forEach { app ->
+                getAppIconBitmap(app, iconPackPackage)
+            }
+        }
+
     fun observePackageChanges(): Flow<Unit> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -98,10 +116,15 @@ class AppRepository @Inject constructor(
         }
     }
 
+    fun getCachedIconBitmap(app: AppInfo, iconPackPackage: String?): Bitmap? {
+        val cacheKey = "${iconPackPackage ?: "default"}::${app.componentKey}"
+        return iconBitmapCache.get(cacheKey)
+    }
+
     suspend fun getAppIconBitmap(app: AppInfo, iconPackPackage: String?): Bitmap? =
         withContext(Dispatchers.IO) {
             val cacheKey = "${iconPackPackage ?: "default"}::${app.componentKey}"
-            iconBitmapCache[cacheKey]?.let { return@withContext it }
+            iconBitmapCache.get(cacheKey)?.let { return@withContext it }
 
             val drawable: Drawable? = iconPackManager.getThemedIcon(app.componentKey)
                 ?: runCatching {
@@ -112,25 +135,20 @@ class AppRepository @Inject constructor(
 
             drawable?.let { d ->
                 renderIconToBitmap(d, targetIconSizePx).also { bmp ->
-                    iconBitmapCache[cacheKey] = bmp
+                    iconBitmapCache.put(cacheKey, bmp)
                 }
             }
         }
 
     fun clearIconCache() {
-        iconBitmapCache.clear()
+        iconBitmapCache.evictAll()
         iconPackManager.clearCache()
     }
 
-    /**
-     * Renders any Drawable (adaptive or legacy square/circle) into a clean full-bleed square Bitmap
-     * so our Compose SquircleShape clips every icon identically without ragged padding.
-     */
     private fun renderIconToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
         val bitmap = createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         if (drawable is AdaptiveIconDrawable) {
-            // Render slightly overscaled to avoid transparent outer safe-zone rings
             val inset = (-sizePx * 0.16f).toInt()
             drawable.setBounds(inset, inset, sizePx - inset, sizePx - inset)
             drawable.draw(canvas)
@@ -179,14 +197,23 @@ class AppRepository @Inject constructor(
             }.getOrDefault(emptyList())
         }
 
-    fun launchApp(app: AppInfo): Boolean {
+    fun launchApp(app: AppInfo, sourceView: View? = null): Boolean {
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
             component = ComponentName(app.packageName, app.activityName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         }
+        val options = sourceView?.let { v ->
+            val w = v.width.coerceAtLeast(1)
+            val h = v.height.coerceAtLeast(1)
+            ActivityOptions.makeScaleUpAnimation(v, w / 2, h / 2, w / 4, h / 4).toBundle()
+        }
         return runCatching {
-            context.startActivity(intent)
+            if (options != null) {
+                context.startActivity(intent, options)
+            } else {
+                context.startActivity(intent)
+            }
             true
         }.getOrDefault(false)
     }

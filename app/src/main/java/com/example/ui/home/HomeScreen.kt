@@ -1,7 +1,7 @@
 package com.example.ui.home
 
-import android.appwidget.AppWidgetHost
 import android.graphics.Bitmap
+import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,11 +27,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ButtonDefaults
@@ -45,10 +45,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,25 +76,28 @@ private sealed interface GridEntry {
 
 /**
  * Primary home screen experience:
- * - Subtle minimalist date header + quick settings button
- * - Swipeable multi-page grid of squircle icons, folders, and real AppWidgets
- * - Floating iOS-style frosted Search pill (tap or swipe up for App Drawer)
+ * - Minimalist date header + Glass Notifications pill + quick Settings trigger
+ * - Swipeable multi-page grid of squircle icons (with unread badges), folders, and AppWidgets
+ * - Floating frosted Search pill (tap or swipe up for App Drawer)
  * - Fixed frosted-glass Dock with 4–5 apps
- * - Empty space gestures: swipe down (notifications), swipe up (drawer), double-tap (lock), long-press (actions)
+ * - Empty space gestures: swipe down (Glass Notifications or System Shade), swipe up (drawer),
+ *   double-tap (lock), long-press (Widgets / Theme / Launcher Settings / Wallpaper / Notifications)
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     uiState: LauncherUiState,
-    appWidgetHost: AppWidgetHost?,
+    appWidgetHost: android.appwidget.AppWidgetHost?,
     isEditingLayout: Boolean,
     onToggleEditLayout: (Boolean) -> Unit,
+    getCachedIcon: (AppInfo) -> Bitmap?,
     loadIcon: suspend (AppInfo) -> Bitmap?,
-    onLaunchApp: (AppInfo) -> Unit,
+    onLaunchApp: (AppInfo, View?) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     onOpenFolder: (FolderData) -> Unit,
     onLongPressEmptySpace: () -> Unit,
     onOpenDrawer: () -> Unit,
+    onOpenNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
     onSwipeDown: () -> Unit,
     onDoubleTapEmptySpace: () -> Unit,
@@ -119,23 +120,23 @@ fun HomeScreen(
     val dockApps = remember(layout.dockApps, appsByKey, settings.dockCount) {
         layout.dockApps.mapNotNull { appsByKey[it] }.take(settings.dockCount)
     }
+    val activeNotifCount = uiState.activeNotifications.size
 
-    val scrollFraction by remember {
-        derivedStateOf {
+    LaunchedEffect(pagerState, pageCount) {
+        androidx.compose.runtime.snapshotFlow {
             if (pageCount <= 1) 0.5f
             else ((pagerState.currentPage + pagerState.currentPageOffsetFraction) / (pageCount - 1f))
                 .coerceIn(0f, 1f)
+        }.collect { fraction ->
+            onPagerFractionChanged(fraction)
         }
-    }
-    LaunchedEffect(scrollFraction) {
-        onPagerFractionChanged(scrollFraction)
     }
 
     val todayFormatted = remember {
         LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
     }
 
-    var accumulatedVerticalDrag by remember { mutableFloatStateOf(0f) }
+    val accumulatedVerticalDrag = remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier = modifier
@@ -150,16 +151,17 @@ fun HomeScreen(
             }
             .pointerInput(settings.swipeUpDrawer, settings.swipeDownNotifications) {
                 detectVerticalDragGestures(
-                    onDragStart = { accumulatedVerticalDrag = 0f },
+                    onDragStart = { accumulatedVerticalDrag.floatValue = 0f },
                     onVerticalDrag = { _, dragAmount ->
-                        accumulatedVerticalDrag += dragAmount
+                        accumulatedVerticalDrag.floatValue += dragAmount
                     },
                     onDragEnd = {
+                        val delta = accumulatedVerticalDrag.floatValue
                         when {
-                            accumulatedVerticalDrag < -110f && settings.swipeUpDrawer -> onOpenDrawer()
-                            accumulatedVerticalDrag > 110f && settings.swipeDownNotifications -> onSwipeDown()
+                            delta < -100f && settings.swipeUpDrawer -> onOpenDrawer()
+                            delta > 100f && settings.swipeDownNotifications -> onSwipeDown()
                         }
-                        accumulatedVerticalDrag = 0f
+                        accumulatedVerticalDrag.floatValue = 0f
                     }
                 )
             }
@@ -170,7 +172,7 @@ fun HomeScreen(
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Clean minimalist header bar
+            // Minimalist header bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -185,7 +187,7 @@ fun HomeScreen(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AnimatedVisibility(visible = isEditingLayout, enter = fadeIn(), exit = fadeOut()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -224,6 +226,35 @@ fun HomeScreen(
                         }
                     }
                     if (!isEditingLayout) {
+                        Row(
+                            modifier = Modifier
+                                .frostedGlass(
+                                    shape = CircleShape,
+                                    fillColor = glass.dockFill.copy(alpha = 0.65f),
+                                    borderColor = glass.borderHighlight.copy(alpha = 0.65f),
+                                    elevation = 2.dp,
+                                    sheenAlpha = 0.1f
+                                )
+                                .clickable(onClick = onOpenNotifications)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("home_notifications_pill"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Notifications,
+                                contentDescription = stringResource(R.string.notifications_title),
+                                tint = glass.iconLabelText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            if (activeNotifCount > 0) {
+                                Text(
+                                    text = if (activeNotifCount > 99) "99+" else activeNotifCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = glass.accentBlue
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = onOpenSettings,
                             modifier = Modifier.testTag("home_settings_button")
@@ -242,6 +273,7 @@ fun HomeScreen(
             // Swipeable home grid pages
             HorizontalPager(
                 state = pagerState,
+                beyondViewportPageCount = 1,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -270,7 +302,6 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Hosted Android AppWidgets pinned to this page
                     pageWidgets.forEach { widget ->
                         val widthFraction = (widget.colSpan.toFloat() / settings.gridColumns.toFloat())
                             .coerceIn(0.5f, 1f)
@@ -288,9 +319,8 @@ fun HomeScreen(
                         )
                     }
 
-                    // Clean configurable grid of icons & folders
                     val cols = settings.gridColumns.coerceIn(4, 5)
-                    val rowsOfEntries = entries.chunked(cols)
+                    val rowsOfEntries = remember(entries, cols) { entries.chunked(cols) }
                     if (rowsOfEntries.isEmpty() && pageWidgets.isEmpty()) {
                         Box(
                             modifier = Modifier
@@ -318,10 +348,15 @@ fun HomeScreen(
                                             AppIconTile(
                                                 app = entry.app,
                                                 iconPackVersion = uiState.iconPackVersion,
+                                                cachedBitmap = getCachedIcon(entry.app),
                                                 loadIcon = loadIcon,
+                                                badgeCount = if (settings.showNotificationBadges) {
+                                                    uiState.notificationBadgeCounts[entry.app.packageName] ?: 0
+                                                } else 0,
                                                 showLabel = settings.showIconLabels,
                                                 iconSize = if (cols >= 5) 50.dp else 58.dp,
-                                                onClick = { onLaunchApp(entry.app) },
+                                                onClick = { onLaunchApp(entry.app, null) },
+                                                onLaunchWithView = { view -> onLaunchApp(entry.app, view) },
                                                 onLongClick = { onLongPressApp(entry.app) },
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -333,6 +368,7 @@ fun HomeScreen(
                                                 folder = entry.folder,
                                                 appsByKey = appsByKey,
                                                 iconPackVersion = uiState.iconPackVersion,
+                                                getCachedIcon = getCachedIcon,
                                                 loadIcon = loadIcon,
                                                 showLabel = settings.showIconLabels,
                                                 onClick = { onOpenFolder(entry.folder) },
@@ -354,7 +390,7 @@ fun HomeScreen(
                 }
             }
 
-            // Page dots + iOS-inspired floating Search / App Drawer pill
+            // Page dots + Search pill
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -396,10 +432,12 @@ fun HomeScreen(
                 }
             }
 
-            // Fixed frosted-glass bottom dock
             DockBar(
                 dockApps = dockApps,
+                badgeCounts = uiState.notificationBadgeCounts,
+                showBadges = settings.showNotificationBadges,
                 iconPackVersion = uiState.iconPackVersion,
+                getCachedIcon = getCachedIcon,
                 loadIcon = loadIcon,
                 onLaunchApp = onLaunchApp,
                 onLongPressApp = onLongPressApp

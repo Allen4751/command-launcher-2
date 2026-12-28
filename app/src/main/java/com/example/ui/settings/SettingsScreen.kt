@@ -2,9 +2,11 @@ package com.example.ui.settings
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +37,9 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SwipeDown
 import androidx.compose.material.icons.outlined.SwipeUp
 import androidx.compose.material.icons.outlined.TouchApp
@@ -64,21 +68,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.domain.AppInfo
 import com.example.domain.DrawerViewMode
 import com.example.domain.IconPackInfo
+import com.example.domain.LauncherSettings
+import com.example.domain.SwipeDownAction
 import com.example.domain.ThemeMode
+import com.example.domain.WallpaperRotationInterval
+import com.example.domain.WallpaperSource
 import com.example.service.AuraAccessibilityService
 import com.example.ui.components.SquircleIconImage
-import com.example.ui.theme.LocalAuraGlass
 import com.example.ui.viewmodel.LauncherUiState
 
 /**
@@ -96,22 +106,28 @@ fun SettingsScreen(
     onOpenWallpaperPicker: () -> Unit,
     onSelectIconPack: (String?) -> Unit,
     onSetShowLabels: (Boolean) -> Unit,
+    onSetShowBadges: (Boolean) -> Unit,
+    onSetPerformanceMode: (Boolean) -> Unit,
     onSetGridSize: (Int, Int) -> Unit,
     onSetDockCount: (Int) -> Unit,
     onSetDrawerViewMode: (DrawerViewMode) -> Unit,
     onSetSwipeDown: (Boolean) -> Unit,
+    onSetSwipeDownAction: (SwipeDownAction) -> Unit,
     onSetDoubleTapLock: (Boolean) -> Unit,
     onSetSwipeUp: (Boolean) -> Unit,
     onOpenHiddenApps: () -> Unit,
     onRequestCreatePin: () -> Unit,
     onRequestRemovePin: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit,
+    onSaveUpdateRepoConfig: (String, String, String) -> Unit,
+    onOpenReleaseUrl: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
 
     val context = LocalContext.current
     val settings = uiState.settings
-    val glass = LocalAuraGlass.current
     var showIconPackSheet by remember { mutableStateOf(false) }
 
     val activeIconPackLabel = remember(uiState.iconPacks, settings.iconPackPackage) {
@@ -162,6 +178,47 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
+                // Quick Setup (prominent "Use as default launcher" & Notification Access)
+                item {
+                    SettingsSection(title = stringResource(R.string.settings_section_quick_status)) {
+                        SettingsClickRow(
+                            icon = Icons.Outlined.Home,
+                            title = stringResource(R.string.settings_use_as_default),
+                            subtitle = if (uiState.isDefaultLauncher) {
+                                stringResource(R.string.settings_default_launcher_active)
+                            } else {
+                                stringResource(R.string.settings_default_launcher_inactive)
+                            },
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_HOME_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                        )
+                        SettingsDivider()
+                        SettingsClickRow(
+                            icon = Icons.Outlined.NotificationsActive,
+                            title = stringResource(R.string.settings_notification_access),
+                            subtitle = if (uiState.hasNotificationAccess) {
+                                stringResource(R.string.settings_notification_access_on)
+                            } else {
+                                stringResource(R.string.settings_notification_access_off)
+                            },
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+
                 // 1. Appearance
                 item {
                     SettingsSection(title = stringResource(R.string.settings_section_appearance)) {
@@ -202,10 +259,8 @@ fun SettingsScreen(
                             onCheckedChange = onSetDynamicColor
                         )
                         SettingsDivider()
-                        SettingsClickRow(
-                            icon = Icons.Outlined.Wallpaper,
-                            title = stringResource(R.string.settings_wallpaper),
-                            subtitle = "Blur ${settings.wallpaperBlurDp.toInt()}dp • Dim ${(settings.wallpaperDimAlpha * 100).toInt()}%",
+                        WallpaperPreviewRow(
+                            settings = settings,
                             onClick = onOpenWallpaperPicker
                         )
                         SettingsDivider()
@@ -222,6 +277,22 @@ fun SettingsScreen(
                             subtitle = "Display app titles under home icons",
                             checked = settings.showIconLabels,
                             onCheckedChange = onSetShowLabels
+                        )
+                        SettingsDivider()
+                        SettingsSwitchRow(
+                            icon = Icons.Outlined.NotificationsActive,
+                            title = stringResource(R.string.settings_show_badges),
+                            subtitle = "Show unread counts on squircle icons",
+                            checked = settings.showNotificationBadges,
+                            onCheckedChange = onSetShowBadges
+                        )
+                        SettingsDivider()
+                        SettingsSwitchRow(
+                            icon = Icons.Outlined.Speed,
+                            title = stringResource(R.string.settings_performance_mode),
+                            subtitle = stringResource(R.string.settings_performance_mode_desc),
+                            checked = settings.performanceMode,
+                            onCheckedChange = onSetPerformanceMode
                         )
                     }
                 }
@@ -333,10 +404,34 @@ fun SettingsScreen(
                         SettingsSwitchRow(
                             icon = Icons.Outlined.SwipeDown,
                             title = stringResource(R.string.settings_gesture_swipe_down),
-                            subtitle = "Expand system notification shade",
+                            subtitle = "Choose Glass Notifications or System Shade",
                             checked = settings.swipeDownNotifications,
                             onCheckedChange = onSetSwipeDown
                         )
+                        if (settings.swipeDownNotifications) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 52.dp, end = 16.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val actions = listOf(
+                                    SwipeDownAction.GLASS_NOTIFICATIONS to stringResource(R.string.swipe_down_glass),
+                                    SwipeDownAction.SYSTEM_SHADE to stringResource(R.string.swipe_down_system)
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    actions.forEachIndexed { idx, (action, label) ->
+                                        SegmentedButton(
+                                            selected = settings.swipeDownAction == action,
+                                            onClick = { onSetSwipeDownAction(action) },
+                                            shape = SegmentedButtonDefaults.itemShape(idx, actions.size)
+                                        ) {
+                                            Text(label, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         SettingsDivider()
                         SettingsSwitchRow(
                             icon = Icons.Outlined.TouchApp,
@@ -413,7 +508,19 @@ fun SettingsScreen(
                     }
                 }
 
-                // 5. About
+                // 5. Updates (background Git check + ETag delta sync)
+                item {
+                    SettingsUpdatesSection(
+                        config = uiState.updateConfig,
+                        status = uiState.updateStatus,
+                        onCheckNow = onCheckForUpdates,
+                        onToggleAutoCheck = onToggleAutoCheckUpdates,
+                        onSaveRepoConfig = onSaveUpdateRepoConfig,
+                        onOpenReleaseUrl = onOpenReleaseUrl
+                    )
+                }
+
+                // 6. About
                 item {
                     SettingsSection(title = stringResource(R.string.settings_section_about)) {
                         SettingsClickRow(
@@ -515,6 +622,126 @@ private fun SettingsDivider() {
         thickness = 0.5.dp,
         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
     )
+}
+
+@Composable
+private fun WallpaperPreviewRow(
+    settings: LauncherSettings,
+    onClick: () -> Unit
+) {
+    val previewModel: Any? = remember(
+        settings.wallpaperSource,
+        settings.customWallpaperUri,
+        settings.activeRotationUri
+    ) {
+        when (settings.wallpaperSource) {
+            WallpaperSource.BUNDLED_AURORA -> R.drawable.img_wallpaper_aurora
+            WallpaperSource.BUNDLED_DUSK -> R.drawable.img_wallpaper_dusk
+            WallpaperSource.BUNDLED_MIST -> R.drawable.img_wallpaper_mist
+            WallpaperSource.CUSTOM_PHOTO -> settings.customWallpaperUri?.let { Uri.parse(it) }
+                ?: R.drawable.img_wallpaper_aurora
+            WallpaperSource.ROTATION -> settings.activeRotationUri?.let { Uri.parse(it) }
+                ?: R.drawable.img_wallpaper_aurora
+            WallpaperSource.SYSTEM_LIVE -> null
+        }
+    }
+
+    val sourceLabel = when (settings.wallpaperSource) {
+        WallpaperSource.BUNDLED_AURORA -> "Aurora"
+        WallpaperSource.BUNDLED_DUSK -> "Dusk"
+        WallpaperSource.BUNDLED_MIST -> "Mist"
+        WallpaperSource.CUSTOM_PHOTO -> "Custom Photo"
+        WallpaperSource.ROTATION -> {
+            val interval = when (settings.wallpaperRotationInterval) {
+                WallpaperRotationInterval.OFF -> stringResource(R.string.wallpaper_rotation_off)
+                WallpaperRotationInterval.MINUTES_10 -> stringResource(R.string.wallpaper_rotation_10m)
+                WallpaperRotationInterval.MINUTES_30 -> stringResource(R.string.wallpaper_rotation_30m)
+                WallpaperRotationInterval.MINUTES_60 -> stringResource(R.string.wallpaper_rotation_60m)
+                WallpaperRotationInterval.DAYS_3 -> stringResource(R.string.wallpaper_rotation_3d)
+            }
+            stringResource(
+                R.string.settings_wallpaper_rotation_active,
+                interval,
+                settings.wallpaperRotationUris.size
+            )
+        }
+        WallpaperSource.SYSTEM_LIVE -> stringResource(R.string.wallpaper_system_live)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("settings_wallpaper_card"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 42.dp, height = 58.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(
+                    width = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(12.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (previewModel != null) {
+                AsyncImage(
+                    model = previewModel,
+                    contentDescription = "Current wallpaper preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Wallpaper,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_wallpaper),
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = sourceLabel,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Blur ${settings.wallpaperBlurDp.toInt()}dp • Dim ${(settings.wallpaperDimAlpha * 100).toInt()}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_wallpaper_customize),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+    }
 }
 
 @Composable

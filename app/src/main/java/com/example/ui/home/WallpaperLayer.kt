@@ -1,9 +1,11 @@
 package com.example.ui.home
 
 import android.net.Uri
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -11,7 +13,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -24,87 +28,122 @@ import com.example.R
 import com.example.domain.LauncherSettings
 import com.example.domain.WallpaperSource
 import com.example.ui.theme.platformBlur
+import kotlin.math.roundToInt
 
 /**
- * Renders the home screen wallpaper with:
- * - Horizontal scroll-linked parallax synced with the home pager
- * - Subtle organic "breathing" scale/drift animation when enabled
- * - Real GPU blur (Android 12+ RenderEffect) and dim scrim controls
- * - Support for bundled Aurora/Dusk/Mist art, custom user photos, or transparent System/Live wallpaper
+ * Renders the home screen wallpaper with zero-recomposition layer-phase motion:
+ * - Crossfade transitions for gallery rotation slideshows (10m / 30m / 60m / 3d)
+ * - Horizontal scroll-linked parallax read inside [graphicsLayer] (never recomposes root on swipe)
+ * - Subtle organic "breathing" drift ONLY allocated when active (stopped in Performance Mode / overlays)
+ * - Smoothly animated real GPU blur (Android 12+ RenderEffect, rounded to 2dp steps for efficiency)
+ *   so pulling down Control Center or opening overlays blurs the wallpaper in place just like iOS
  */
 @Composable
 fun WallpaperLayer(
     settings: LauncherSettings,
-    scrollFraction: Float,
+    scrollFractionProvider: () -> Float,
     extraBlurDp: Float = 0f,
+    isOverlayActive: Boolean = false,
+    previewBlurDp: Float? = null,
+    previewDimAlpha: Float? = null,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "wallpaper_breathing")
-    val breathScale by infiniteTransition.animateFloat(
-        initialValue = 1.04f,
-        targetValue = 1.09f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breath_scale"
-    )
-    val breathDriftY by infiniteTransition.animateFloat(
-        initialValue = -10f,
-        targetValue = 10f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 18000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breath_drift_y"
-    )
+    val shouldBreathe = settings.breathingParallax && !settings.performanceMode && !isOverlayActive
+    val breathScaleState: State<Float>?
+    val breathDriftYState: State<Float>?
+    if (shouldBreathe) {
+        val infiniteTransition = rememberInfiniteTransition(label = "wallpaper_breathing")
+        breathScaleState = infiniteTransition.animateFloat(
+            initialValue = 1.04f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 16000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "breath_scale"
+        )
+        breathDriftYState = infiniteTransition.animateFloat(
+            initialValue = -8f,
+            targetValue = 8f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 20000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "breath_drift_y"
+        )
+    } else {
+        breathScaleState = null
+        breathDriftYState = null
+    }
 
-    val effectiveScale = if (settings.breathingParallax) breathScale else 1.06f
-    val effectiveDriftY = if (settings.breathingParallax) breathDriftY else 0f
-    val parallaxTranslationX = -(scrollFraction - 0.5f) * 56f
-    val totalBlurDp = (settings.wallpaperBlurDp + extraBlurDp).coerceIn(0f, 36f)
+    val latestScrollProvider = rememberUpdatedState(scrollFractionProvider)
+    val baseBlur = previewBlurDp ?: if (settings.performanceMode) 0f else settings.wallpaperBlurDp
+    val baseDim = previewDimAlpha ?: settings.wallpaperDimAlpha
+    val targetBlurDp = (baseBlur + extraBlurDp).coerceIn(0f, 34f)
+    val animatedBlur by animateFloatAsState(
+        targetValue = targetBlurDp,
+        animationSpec = tween(durationMillis = 260),
+        label = "wallpaper_overlay_blur"
+    )
+    // Quantize to 2dp steps to avoid churning GPU RenderEffect allocations mid-animation
+    val steppedBlurDp = ((animatedBlur / 2f).roundToInt() * 2).toFloat()
+
+    val model: Any? = when (settings.wallpaperSource) {
+        WallpaperSource.BUNDLED_AURORA -> R.drawable.img_wallpaper_aurora
+        WallpaperSource.BUNDLED_DUSK -> R.drawable.img_wallpaper_dusk
+        WallpaperSource.BUNDLED_MIST -> R.drawable.img_wallpaper_mist
+        WallpaperSource.CUSTOM_PHOTO -> {
+            settings.customWallpaperUri?.let { Uri.parse(it) } ?: R.drawable.img_wallpaper_aurora
+        }
+        WallpaperSource.ROTATION -> {
+            settings.activeRotationUri?.let { Uri.parse(it) } ?: R.drawable.img_wallpaper_aurora
+        }
+        WallpaperSource.SYSTEM_LIVE -> null
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (settings.wallpaperSource != WallpaperSource.SYSTEM_LIVE) {
-            val model: Any = when (settings.wallpaperSource) {
-                WallpaperSource.BUNDLED_AURORA -> R.drawable.img_wallpaper_aurora
-                WallpaperSource.BUNDLED_DUSK -> R.drawable.img_wallpaper_dusk
-                WallpaperSource.BUNDLED_MIST -> R.drawable.img_wallpaper_mist
-                WallpaperSource.CUSTOM_PHOTO -> {
-                    settings.customWallpaperUri?.let { Uri.parse(it) } ?: R.drawable.img_wallpaper_aurora
+        if (model != null) {
+            Crossfade(
+                targetState = model,
+                animationSpec = tween(durationMillis = 600),
+                label = "wallpaper_crossfade"
+            ) { currentModel ->
+                val previewPainter = if (LocalInspectionMode.current && currentModel is Int) {
+                    painterResource(currentModel)
+                } else {
+                    null
                 }
-                WallpaperSource.SYSTEM_LIVE -> R.drawable.img_wallpaper_aurora
+                AsyncImage(
+                    model = currentModel,
+                    contentDescription = "Home screen wallpaper",
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val scale = breathScaleState?.value ?: 1.05f
+                            val driftY = breathDriftYState?.value ?: 0f
+                            val parallaxX = if (settings.performanceMode) {
+                                0f
+                            } else {
+                                -(latestScrollProvider.value() - 0.5f) * 48f
+                            }
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = parallaxX
+                            translationY = driftY
+                        }
+                        .platformBlur(steppedBlurDp.dp)
+                )
             }
-            val previewPainter = if (LocalInspectionMode.current && model is Int) {
-                painterResource(model)
-            } else {
-                null
-            }
-
-            AsyncImage(
-                model = model,
-                contentDescription = "Home screen wallpaper",
-                placeholder = previewPainter,
-                error = previewPainter,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = effectiveScale
-                        scaleY = effectiveScale
-                        translationX = parallaxTranslationX
-                        translationY = effectiveDriftY
-                    }
-                    .platformBlur(totalBlurDp.dp)
-            )
         }
 
-        if (settings.wallpaperDimAlpha > 0f || extraBlurDp > 0f) {
-            val dim = (settings.wallpaperDimAlpha + (extraBlurDp / 160f)).coerceIn(0f, 0.72f)
+        if (baseDim > 0f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = dim))
+                    .background(Color.Black.copy(alpha = baseDim.coerceIn(0f, 0.72f)))
             )
         }
     }

@@ -11,15 +11,16 @@ import com.example.R
 /**
  * Single configuration constant for the launcher's primary typeface.
  *
- * Uses Inter (SIL OFL) bundled locally in `res/font/inter.ttf` as the closest
- * open-source equivalent to SF Pro. To swap in a licensed font later, replace
- * the Font resource here (or add separate Regular/Medium/SemiBold .ttf files).
+ * Uses Inter (SIL OFL) bundled locally in `res/font/` across four authentic
+ * static weights (Regular 400, Medium 500, SemiBold 600, Bold 700) — the
+ * closest open-source equivalent to Apple's proprietary SF Pro. To swap in a
+ * licensed font later, replace these four Font resources here.
  */
 val LAUNCHER_PRIMARY_FONT_FAMILY: FontFamily = FontFamily(
-    Font(resId = R.font.inter, weight = FontWeight.Normal),
-    Font(resId = R.font.inter, weight = FontWeight.Medium),
-    Font(resId = R.font.inter, weight = FontWeight.SemiBold),
-    Font(resId = R.font.inter, weight = FontWeight.Bold)
+    Font(resId = R.font.inter_regular, weight = FontWeight.Normal),
+    Font(resId = R.font.inter_medium, weight = FontWeight.Medium),
+    Font(resId = R.font.inter_semibold, weight = FontWeight.SemiBold),
+    Font(resId = R.font.inter_bold, weight = FontWeight.Bold)
 )
 
 /**
