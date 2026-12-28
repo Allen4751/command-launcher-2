@@ -114,10 +114,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         runCatching { appWidgetHost.startListening() }
-        viewModel.refreshApps()
-        viewModel.refreshStatusOnResume(this)
-        val cfg = viewModel.uiState.value.updateConfig
-        UpdateScheduler.schedule(this, cfg.autoCheckEnabled, cfg.checkIntervalHours)
     }
 
     override fun onResume() {
@@ -244,6 +240,15 @@ private fun AuraLauncherRoot(
 
     LaunchedEffect(showWidgetPicker) {
         if (showWidgetPicker) viewModel.refreshWidgets()
+    }
+
+    LaunchedEffect(uiState.updateConfig.autoCheckEnabled, uiState.updateConfig.checkIntervalHours) {
+        kotlinx.coroutines.delay(1500L)
+        UpdateScheduler.schedule(
+            context,
+            uiState.updateConfig.autoCheckEnabled,
+            uiState.updateConfig.checkIntervalHours
+        )
     }
 
     val isOverlayActive = isDrawerOpen || isNotificationsOpen || openedFolder != null || contextMenuApp != null

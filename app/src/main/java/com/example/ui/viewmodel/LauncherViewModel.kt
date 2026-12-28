@@ -96,8 +96,30 @@ class LauncherViewModel @Inject constructor(
         observePackageChanges()
         observeIconPackChanges()
         startWallpaperRotationTicker()
-        refreshApps()
-        refreshIconPacks()
+        loadAppsFastStartup()
+        viewModelScope.launch {
+            delay(650L)
+            refreshIconPacks()
+        }
+    }
+
+    private fun loadAppsFastStartup() {
+        viewModelScope.launch {
+            val cached = appRepository.loadCachedApps()
+            if (cached.isNotEmpty()) {
+                _allAppsFlow.value = cached
+            }
+            val fresh = appRepository.loadInstalledApps()
+            if (fresh != _allAppsFlow.value) {
+                _allAppsFlow.value = fresh
+            }
+            _uiState.update {
+                it.copy(
+                    isDefaultLauncher = appRepository.isDefaultLauncher(),
+                    hasContactsPermission = searchRepository.hasContactsPermission()
+                )
+            }
+        }
     }
 
     private fun observePreferencesAndApps() {
@@ -137,8 +159,15 @@ class LauncherViewModel @Inject constructor(
                 val preloadKey = "${settings.iconPackPackage.orEmpty()}::${visibleApps.size}::${visibleApps.firstOrNull()?.componentKey.orEmpty()}"
                 if (visibleApps.isNotEmpty() && preloadKey != lastPreloadedKey) {
                     lastPreloadedKey = preloadKey
+                    val dockKeys = effectiveLayout.dockApps.toSet()
+                    val page0Keys = effectiveLayout.homeApps.filter { it.page == 0 }.map { it.componentKey }.toSet()
+                    val prioritized = (
+                        visibleApps.filter { it.componentKey in dockKeys } +
+                            visibleApps.filter { it.componentKey in page0Keys && it.componentKey !in dockKeys } +
+                            visibleApps.filter { it.componentKey !in dockKeys && it.componentKey !in page0Keys }
+                        )
                     viewModelScope.launch {
-                        appRepository.preloadIcons(visibleApps, settings.iconPackPackage)
+                        appRepository.preloadIcons(prioritized, settings.iconPackPackage)
                     }
                 }
             }

@@ -36,6 +36,7 @@ enum class WallpaperRotationInterval(val durationMillis: Long, val label: String
 }
 
 @Immutable
+@JsonClass(generateAdapter = true)
 data class AppInfo(
     val componentKey: String,
     val packageName: String,

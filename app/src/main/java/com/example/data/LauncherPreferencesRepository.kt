@@ -20,6 +20,7 @@ import com.example.domain.WallpaperSource
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -124,16 +125,18 @@ class LauncherPreferencesRepository @Inject constructor(
             pinHash = prefs[Keys.PIN_HASH],
             pinSalt = prefs[Keys.PIN_SALT]
         )
-    }
+    }.distinctUntilChanged()
 
-    val homeLayoutFlow: Flow<HomeLayoutState> = dataStore.data.map { prefs ->
-        val json = prefs[Keys.HOME_LAYOUT_JSON]
-        if (json.isNullOrBlank()) {
-            HomeLayoutState()
-        } else {
-            runCatching { layoutAdapter.fromJson(json) }.getOrNull() ?: HomeLayoutState()
+    val homeLayoutFlow: Flow<HomeLayoutState> = dataStore.data
+        .map { it[Keys.HOME_LAYOUT_JSON].orEmpty() }
+        .distinctUntilChanged()
+        .map { json ->
+            if (json.isBlank()) {
+                HomeLayoutState()
+            } else {
+                runCatching { layoutAdapter.fromJson(json) }.getOrNull() ?: HomeLayoutState()
+            }
         }
-    }
 
     val updateConfigFlow: Flow<UpdateCheckConfig> = dataStore.data.map { prefs ->
         UpdateCheckConfig(
@@ -146,7 +149,7 @@ class LauncherPreferencesRepository @Inject constructor(
             lastETag = prefs[Keys.UPDATE_LAST_ETAG],
             cachedContentRevision = prefs[Keys.UPDATE_CONTENT_REV] ?: 1
         )
-    }
+    }.distinctUntilChanged()
 
     suspend fun saveUpdateRepoConfig(owner: String, repo: String, branch: String) {
         dataStore.edit { prefs ->

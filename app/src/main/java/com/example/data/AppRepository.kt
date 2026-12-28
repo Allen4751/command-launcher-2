@@ -22,27 +22,43 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import com.example.domain.AppInfo
 import com.example.domain.WidgetProviderOption
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.ceil
 
 /**
- * High-performance app repository using a memory-bounded [LruCache] for rendered icon bitmaps,
- * background pre-warming for instant first-frame icons, live package change monitoring,
- * and smooth scale-up app launch transitions.
+ * High-performance app repository using:
+ * - A disk cache (`aura_apps_cache.json`) so cold starts display apps on the first frame
+ * - A memory-bounded [LruCache] + lightweight WebP disk cache for instant squircle icons
+ * - Parallel priority pre-warming (dock + first page first)
+ * - Live package change monitoring and smooth scale-up app launch transitions
  */
 @Singleton
 class AppRepository @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val iconPackManager: IconPackManager
+    private val iconPackManager: IconPackManager,
+    moshi: Moshi
 ) {
     private val pm: PackageManager = context.packageManager
+    private val appsCacheFile = File(context.filesDir, "aura_apps_cache.json")
+    private val iconsDiskCacheDir = File(context.cacheDir, "aura_icons").apply { mkdirs() }
+    private val appListAdapter = moshi.adapter<List<AppInfo>>(
+        Types.newParameterizedType(List::class.java, AppInfo::class.java)
+    )
+
     private val maxCacheKb = ((Runtime.getRuntime().maxMemory() / 1024L) / 10L)
         .toInt()
         .coerceIn(8 * 1024, 32 * 1024)
@@ -55,6 +71,13 @@ class AppRepository @Inject constructor(
         .toInt()
         .coerceIn(96, 192)
 
+    suspend fun loadCachedApps(): List<AppInfo> = withContext(Dispatchers.IO) {
+        if (!appsCacheFile.exists()) return@withContext emptyList()
+        runCatching {
+            appListAdapter.fromJson(appsCacheFile.readText()).orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun loadInstalledApps(): List<AppInfo> = withContext(Dispatchers.IO) {
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = runCatching {
@@ -66,7 +89,7 @@ class AppRepository @Inject constructor(
             }
         }.getOrDefault(emptyList())
 
-        resolved
+        val apps = resolved
             .mapNotNull { info ->
                 val activityInfo = info.activityInfo ?: return@mapNotNull null
                 val pkg = activityInfo.packageName ?: return@mapNotNull null
@@ -85,15 +108,26 @@ class AppRepository @Inject constructor(
             }
             .distinctBy { it.componentKey }
             .sortedBy { it.label.lowercase() }
+
+        if (apps.isNotEmpty()) {
+            runCatching {
+                appsCacheFile.writeText(appListAdapter.toJson(apps))
+            }
+        }
+        apps
     }
 
     /**
-     * Pre-renders visible apps into the LRU cache on a background thread so home/drawer scrolling stays silky.
+     * Pre-renders visible apps into the LRU cache in parallel batches so home/drawer icons appear rapidly.
      */
     suspend fun preloadIcons(apps: List<AppInfo>, iconPackPackage: String?) =
-        withContext(Dispatchers.Default) {
-            apps.take(40).forEach { app ->
-                getAppIconBitmap(app, iconPackPackage)
+        withContext(Dispatchers.IO) {
+            apps.take(40).chunked(6).forEach { batch ->
+                coroutineScope {
+                    batch.map { app ->
+                        async { getAppIconBitmap(app, iconPackPackage) }
+                    }.awaitAll()
+                }
             }
         }
 
@@ -117,14 +151,25 @@ class AppRepository @Inject constructor(
     }
 
     fun getCachedIconBitmap(app: AppInfo, iconPackPackage: String?): Bitmap? {
-        val cacheKey = "${iconPackPackage ?: "default"}::${app.componentKey}"
+        val cacheKey = iconCacheKey(app, iconPackPackage)
         return iconBitmapCache.get(cacheKey)
     }
 
     suspend fun getAppIconBitmap(app: AppInfo, iconPackPackage: String?): Bitmap? =
         withContext(Dispatchers.IO) {
-            val cacheKey = "${iconPackPackage ?: "default"}::${app.componentKey}"
+            val cacheKey = iconCacheKey(app, iconPackPackage)
             iconBitmapCache.get(cacheKey)?.let { return@withContext it }
+
+            val diskFile = iconDiskFile(cacheKey)
+            if (diskFile.exists()) {
+                val decoded = runCatching {
+                    android.graphics.BitmapFactory.decodeFile(diskFile.absolutePath)
+                }.getOrNull()
+                if (decoded != null) {
+                    iconBitmapCache.put(cacheKey, decoded)
+                    return@withContext decoded
+                }
+            }
 
             val drawable: Drawable? = iconPackManager.getThemedIcon(app.componentKey)
                 ?: runCatching {
@@ -136,6 +181,17 @@ class AppRepository @Inject constructor(
             drawable?.let { d ->
                 renderIconToBitmap(d, targetIconSizePx).also { bmp ->
                     iconBitmapCache.put(cacheKey, bmp)
+                    runCatching {
+                        FileOutputStream(diskFile).use { out ->
+                            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                Bitmap.CompressFormat.WEBP_LOSSY
+                            } else {
+                                @Suppress("DEPRECATION")
+                                Bitmap.CompressFormat.WEBP
+                            }
+                            bmp.compress(format, 92, out)
+                        }
+                    }
                 }
             }
         }
@@ -143,6 +199,19 @@ class AppRepository @Inject constructor(
     fun clearIconCache() {
         iconBitmapCache.evictAll()
         iconPackManager.clearCache()
+        runCatching {
+            iconsDiskCacheDir.listFiles()?.forEach { it.delete() }
+        }
+    }
+
+    private fun iconCacheKey(app: AppInfo, iconPackPackage: String?): String =
+        "${iconPackPackage ?: "default"}::${app.componentKey}"
+
+    private fun iconDiskFile(cacheKey: String): File {
+        val digest = java.security.MessageDigest.getInstance("SHA-1")
+            .digest(cacheKey.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }.take(24)
+        return File(iconsDiskCacheDir, "ic_${hex}_${targetIconSizePx}.webp")
     }
 
     private fun renderIconToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
