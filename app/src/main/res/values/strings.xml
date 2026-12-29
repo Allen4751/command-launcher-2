@@ -168,7 +168,7 @@
     <string name="updates_up_to_date">Aura is up to date (v%1$s)</string>
     <string name="updates_available_title">Update available: v%1$s</string>
     <string name="updates_config_updated">Synced %1$d KB of lightweight config updates (no APK download needed).</string>
-    <string name="updates_download_release">Download Update</string>
+    <string name="updates_download_release">Download &amp; install</string>
     <string name="updates_auto_check">Background Update Checks</string>
     <string name="updates_auto_check_desc">Silently check Git every %1$d hours via JobScheduler</string>
     <string name="updates_repo_config">Git Repository</string>
@@ -206,4 +206,5 @@
     <string name="action_add_to_home">Add to Home screen</string>
     <string name="action_move">Move (drag to rearrange)</string>
     <string name="action_remove_from_dock">Remove from Dock</string>
+    <string name="updates_downloading">Downloading %1$d%%</string>
 </resources>

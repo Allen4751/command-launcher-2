@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -73,7 +72,9 @@ fun SettingsUpdatesSection(
     onCheckNow: () -> Unit,
     onToggleAutoCheck: (Boolean) -> Unit,
     onSaveRepoConfig: (owner: String, repo: String, branch: String) -> Unit,
-    onOpenReleaseUrl: (String) -> Unit
+    onInstallUpdate: (String) -> Unit,
+    downloadPercent: Int?,
+    installMessage: String?
 ) {
     val context = LocalContext.current
     var showRepoDialog by remember { mutableStateOf(false) }
@@ -252,16 +253,28 @@ fun SettingsUpdatesSection(
                         }
 
                         if (status is UpdateStatus.ReleaseAvailable) {
-                            TextButton(onClick = { onOpenReleaseUrl(status.releaseUrl) }) {
-                                Text(stringResource(R.string.updates_download_release))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
+                            TextButton(
+                                onClick = { onInstallUpdate(status.releaseUrl) },
+                                enabled = downloadPercent == null,
+                                modifier = Modifier.testTag("updates_install_button")
+                            ) {
+                                Text(
+                                    if (downloadPercent == null) {
+                                        stringResource(R.string.updates_download_release)
+                                    } else {
+                                        stringResource(R.string.updates_downloading, downloadPercent)
+                                    }
                                 )
                             }
                         }
+                    }
+
+                    if (installMessage != null && status is UpdateStatus.ReleaseAvailable) {
+                        Text(
+                            text = installMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
 

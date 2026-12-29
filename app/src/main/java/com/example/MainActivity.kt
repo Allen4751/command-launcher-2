@@ -486,7 +486,7 @@ private fun AuraLauncherRoot(
                             viewModel.setUpdateAutoCheck(context, enabled)
                         },
                         onSaveUpdateRepoConfig = viewModel::saveUpdateRepoConfig,
-                        onOpenReleaseUrl = viewModel::openReleaseUrl
+                        onInstallUpdate = viewModel::installUpdate
                     )
                 }
             }

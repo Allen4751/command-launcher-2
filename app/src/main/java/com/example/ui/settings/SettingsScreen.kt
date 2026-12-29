@@ -124,7 +124,7 @@ fun SettingsScreen(
     onCheckForUpdates: () -> Unit,
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onSaveUpdateRepoConfig: (String, String, String) -> Unit,
-    onOpenReleaseUrl: (String) -> Unit,
+    onInstallUpdate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
@@ -524,7 +524,9 @@ fun SettingsScreen(
                         onCheckNow = onCheckForUpdates,
                         onToggleAutoCheck = onToggleAutoCheckUpdates,
                         onSaveRepoConfig = onSaveUpdateRepoConfig,
-                        onOpenReleaseUrl = onOpenReleaseUrl
+                        onInstallUpdate = onInstallUpdate,
+                        downloadPercent = uiState.updateDownloadPercent,
+                        installMessage = uiState.updateInstallMessage
                     )
                 }
 

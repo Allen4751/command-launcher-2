@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
@@ -16,6 +17,7 @@ import com.example.data.IconPackManager
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.SearchRepository
 import com.example.data.SecurityHelper
+import com.example.data.UpdateInstaller
 import com.example.data.UpdateRepository
 import com.example.domain.AppInfo
 import com.example.domain.DrawerViewMode
@@ -73,6 +75,8 @@ data class LauncherUiState(
     val hasNotificationAccess: Boolean = false,
     val updateConfig: UpdateCheckConfig = UpdateCheckConfig(),
     val updateStatus: UpdateStatus = UpdateStatus.Idle
+    val updateDownloadPercent: Int? = null,
+    val updateInstallMessage: String? = null,
 )
 
 @HiltViewModel
@@ -82,6 +86,7 @@ class LauncherViewModel @Inject constructor(
     private val iconPackManager: IconPackManager,
     private val searchRepository: SearchRepository,
     private val securityHelper: SecurityHelper,
+    private val updateInstaller: UpdateInstaller,
     private val updateRepository: UpdateRepository
 ) : ViewModel() {
 
@@ -225,6 +230,37 @@ class LauncherViewModel @Inject constructor(
                 notifyIfFound = false
             )
             _uiState.update { it.copy(updateStatus = result) }
+        }
+    }
+
+    /** One tap: download the release and open Android's install prompt. */
+    fun installUpdate(url: String) {
+        if (_uiState.value.updateDownloadPercent != null) return
+        // Non-APK links (a release web page) can only be opened in the browser.
+        if (!url.endsWith(".apk")) {
+            updateRepository.openReleaseUrl(url)
+            return
+        }
+        if (!updateInstaller.canInstall()) {
+            _uiState.update {
+                it.copy(updateInstallMessage = "Allow Aura to install apps, then come back and tap again.")
+            }
+            updateInstaller.openInstallPermissionSettings()
+            return
+        }
+        _uiState.update { it.copy(updateDownloadPercent = 0, updateInstallMessage = null) }
+        viewModelScope.launch {
+            val message = try {
+                val apk = updateInstaller.download(url) { percent ->
+                    _uiState.update { it.copy(updateDownloadPercent = percent) }
+                }
+                if (updateInstaller.install(apk)) null else "Couldn't open the installer."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.localizedMessage ?: "Download failed."
+            }
+            _uiState.update { it.copy(updateDownloadPercent = null, updateInstallMessage = message) }
         }
     }
 
