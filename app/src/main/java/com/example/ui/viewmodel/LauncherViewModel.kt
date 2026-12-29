@@ -74,7 +74,7 @@ data class LauncherUiState(
     val latestBannerNotification: LauncherNotification? = null,
     val hasNotificationAccess: Boolean = false,
     val updateConfig: UpdateCheckConfig = UpdateCheckConfig(),
-    val updateStatus: UpdateStatus = UpdateStatus.Idle
+    val updateStatus: UpdateStatus = UpdateStatus.Idle,
     val updateDownloadPercent: Int? = null,
     val updateInstallMessage: String? = null,
 )
