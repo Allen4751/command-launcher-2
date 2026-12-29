@@ -1,5 +1,13 @@
 package com.example.ui.drawer
 
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -156,6 +164,29 @@ fun AppDrawerSheet(
         map
     }
 
+    // Pulling down closes the drawer: on fixed areas, or once the list is already at the top.
+    val currentDismiss by rememberUpdatedState(onDismiss)
+    val closeDistance = with(LocalDensity.current) { 88.dp.toPx() }
+    val closeOnPullDown = remember(closeDistance) {
+        object : NestedScrollConnection {
+            private var pulled = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    pulled = if (available.y > 0f) pulled + available.y else 0f
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val close = pulled > closeDistance
+                pulled = 0f
+                if (close) currentDismiss()
+                return Velocity.Zero
+            }
+        }
+    }
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn() + slideInVertically(
@@ -183,6 +214,15 @@ fun AppDrawerSheet(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .nestedScroll(closeOnPullDown)
+                    .pointerInput(Unit) {
+                        var dragged = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { dragged = 0f },
+                            onVerticalDrag = { _, dy -> dragged += dy },
+                            onDragEnd = { if (dragged > closeDistance) currentDismiss() }
+                        )
+                    }
                     .padding(horizontal = 16.dp)
             ) {
                 // Grabber handle

@@ -276,6 +276,12 @@ private fun AuraLauncherRoot(
         uiState.allApps.associateBy { it.packageName }
     }
 
+    var wasEditing by remember { mutableStateOf(false) }
+    LaunchedEffect(isEditingLayout) {
+        if (wasEditing && !isEditingLayout) viewModel.removeEmptyPages()
+        wasEditing = isEditingLayout
+    }
+
     // Back never leaves the launcher; overlays registered later take priority over this.
     BackHandler {
         if (currentScreen != AppScreen.HOME) currentScreen = AppScreen.HOME
@@ -430,6 +436,7 @@ private fun AuraLauncherRoot(
                         onPagerFractionChanged = { pagerScrollFraction.floatValue = it },
                         onPageChanged = { homePage = it },
                         onMoveItem = viewModel::moveHomeItem,
+                        onGroupItems = viewModel::groupItems,
                         modifier = Modifier.graphicsLayer {
                             alpha = homeAlphaState.value
                             scaleX = homeScaleState.value
@@ -572,6 +579,8 @@ private fun AuraLauncherRoot(
                 viewModel.updateSearchQuery("")
                 isEditingLayout = true
             },
+            isInDock = contextMenuApp?.componentKey in uiState.homeLayout.dockApps,
+            onRemoveFromDock = { viewModel.removeFromDock(it.componentKey) },
             onAddToHome = {
                 viewModel.addAppToHome(it.componentKey, homePage)
                 isDrawerOpen = false

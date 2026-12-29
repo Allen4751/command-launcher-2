@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import androidx.compose.runtime.produceState
 import com.example.ui.theme.usesLightWallpaperText
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -139,6 +140,7 @@ fun HomeScreen(
     onPagerFractionChanged: (Float) -> Unit,
     onPageChanged: (Int) -> Unit,
     onMoveItem: (id: String, targetId: String?, page: Int) -> Unit,
+    onGroupItems: (appKey: String, targetId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalAuraGlass.current
@@ -187,8 +189,12 @@ fun HomeScreen(
         }
     }
 
-    val todayFormatted = remember {
-        LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
+    // A launcher stays alive for days, so keep re-reading the date.
+    val todayFormatted by produceState(initialValue = formatToday()) {
+        while (true) {
+            kotlinx.coroutines.delay(20_000L)
+            value = formatToday()
+        }
     }
 
     val accumulatedVerticalDrag = remember { mutableFloatStateOf(0f) }
@@ -392,7 +398,18 @@ fun HomeScreen(
                                 pagerState.animateScrollToPage((current + 1).coerceAtMost(pagerState.pageCount - 1))
                             }
                         }
-                        over != null -> onMoveItem(id, over, current)
+                        over != null -> {
+                            val bounds = itemBounds[over]
+                            val draggingApp = !isWidget && id in appsByKey
+                            // Middle of the target groups into a folder; its sides reorder.
+                            if (draggingApp && bounds != null &&
+                                bounds.deflate(bounds.width * 0.28f).contains(point)
+                            ) {
+                                onGroupItems(id, over)
+                            } else {
+                                onMoveItem(id, over, current)
+                            }
+                        }
                     }
                 }
 
@@ -630,6 +647,9 @@ fun HomeScreen(
     }
 }
 
+private fun formatToday(): String =
+    LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
+
 private class WidgetRow(val widgets: List<WidgetData>, val rows: Int)
 
 private class HomePage(val widgetRows: List<WidgetRow>, val entries: List<GridEntry>)
@@ -656,7 +676,8 @@ private fun paginateHome(
             val apps = layout.homeApps.filter { it.page == index }.mapNotNull { slot ->
                 appsByKey[slot.componentKey]?.let { GridEntry.AppEntry(it, slot.position) }
             }
-            val folders = layout.folders.filter { it.page == index }
+            val folders = layout.folders
+                .filter { folder -> folder.page == index && folder.appKeys.any { it in appsByKey } }
                 .map { GridEntry.FolderEntry(it, it.position) }
             entries += (apps + folders).sortedBy { it.sortPos }
         }

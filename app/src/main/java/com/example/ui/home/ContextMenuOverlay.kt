@@ -69,6 +69,8 @@ fun AppContextMenuOverlay(
     isOnHome: Boolean,
     isOnHomeGrid: Boolean,
     onAddToHome: (AppInfo) -> Unit,
+    isInDock: Boolean,
+    onRemoveFromDock: (AppInfo) -> Unit,
     onMove: () -> Unit,
     onDismiss: () -> Unit,
     onLaunch: (AppInfo) -> Unit,
@@ -163,15 +165,17 @@ fun AppContextMenuOverlay(
                 }
                 ContextMenuRow(
                     icon = Icons.Outlined.PushPin,
-                    label = stringResource(R.string.action_add_to_dock),
-                    onClick = { onDismiss(); onPinToDock(target) }
+                    label = stringResource(
+                        if (isInDock) R.string.action_remove_from_dock else R.string.action_add_to_dock
+                    ),
+                    onClick = { onDismiss(); if (isInDock) onRemoveFromDock(target) else onPinToDock(target) }
                 )
                 ContextMenuRow(
                     icon = Icons.Outlined.CreateNewFolder,
                     label = stringResource(R.string.action_new_folder),
                     onClick = { onDismiss(); onCreateFolder(target) }
                 )
-                folders.take(3).forEach { folder ->
+                folders.forEach { folder ->
                     ContextMenuRow(
                         icon = Icons.Outlined.FolderOpen,
                         label = "${stringResource(R.string.action_add_to_folder)}: ${folder.name}",

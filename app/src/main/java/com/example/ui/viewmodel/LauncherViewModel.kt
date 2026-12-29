@@ -474,6 +474,68 @@ class LauncherViewModel @Inject constructor(
         }
     }
 
+    /** Drop one app on another to make a folder, or on a folder to add it. */
+    fun groupItems(appKey: String, targetId: String) {
+        updateLayout { layout ->
+            if (appKey == targetId || layout.homeApps.none { it.componentKey == appKey }) {
+                return@updateLayout layout
+            }
+            val folder = layout.folders.firstOrNull { it.id == targetId }
+            val remaining = layout.homeApps.filterNot { it.componentKey == appKey }
+            if (folder != null) {
+                layout.copy(
+                    homeApps = remaining,
+                    folders = layout.folders.map {
+                        if (it.id == targetId) it.copy(appKeys = (it.appKeys + appKey).distinct()) else it
+                    }
+                )
+            } else {
+                val target = layout.homeApps.firstOrNull { it.componentKey == targetId }
+                    ?: return@updateLayout layout
+                layout.copy(
+                    homeApps = remaining.filterNot { it.componentKey == targetId },
+                    folders = layout.folders + FolderData(
+                        id = UUID.randomUUID().toString(),
+                        name = "Folder",
+                        page = target.page,
+                        position = target.position,
+                        appKeys = listOf(targetId, appKey)
+                    )
+                )
+            }
+        }
+    }
+
+    /** Closes up pages left with nothing on them after editing. */
+    fun removeEmptyPages() {
+        val installed = _uiState.value.allApps.map { it.componentKey }.toSet()
+        if (installed.isEmpty()) return
+        updateLayout { layout ->
+            val used = (
+                layout.homeApps.filter { it.componentKey in installed }.map { it.page } +
+                    layout.folders.filter { f -> f.appKeys.any { it in installed } }.map { it.page } +
+                    layout.widgets.map { it.page }
+                ).distinct().sorted()
+            val newIndex = used.withIndex().associate { it.value to it.index }
+            layout.copy(
+                pageCount = used.size.coerceAtLeast(1),
+                homeApps = layout.homeApps.mapNotNull { slot ->
+                    newIndex[slot.page]?.let { slot.copy(page = it) }
+                },
+                folders = layout.folders.mapNotNull { folder ->
+                    newIndex[folder.page]?.let { folder.copy(page = it) }
+                },
+                widgets = layout.widgets.mapNotNull { widget ->
+                    newIndex[widget.page]?.let { widget.copy(page = it) }
+                }
+            )
+        }
+    }
+
+    fun removeFromDock(componentKey: String) {
+        updateLayout { layout -> layout.copy(dockApps = layout.dockApps.filterNot { it == componentKey }) }
+    }
+
     fun pinAppToDock(componentKey: String) {
         val maxDock = _uiState.value.settings.dockCount
         val installed = _uiState.value.allApps.map { it.componentKey }.toSet()

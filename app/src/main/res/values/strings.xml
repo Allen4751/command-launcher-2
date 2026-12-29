@@ -205,4 +205,5 @@
     <string name="notif_step_allow_access">Step 2: Allow Access</string>
     <string name="action_add_to_home">Add to Home screen</string>
     <string name="action_move">Move (drag to rearrange)</string>
+    <string name="action_remove_from_dock">Remove from Dock</string>
 </resources>
