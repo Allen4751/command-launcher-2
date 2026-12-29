@@ -85,6 +85,10 @@ fun AppContextMenuOverlay(
     BackHandler(enabled = app != null) { onDismiss() }
     val glass = LocalAuraGlass.current
 
+    // Keeps the content on screen while it animates closed.
+    val lastShown = remember { arrayOfNulls<AppInfo>(1) }
+    if (app != null) lastShown[0] = app
+
     AnimatedVisibility(
         visible = app != null,
         enter = fadeIn() + scaleIn(
@@ -96,7 +100,7 @@ fun AppContextMenuOverlay(
         ),
         exit = fadeOut() + scaleOut(targetScale = 0.90f)
     ) {
-        val target = app ?: return@AnimatedVisibility
+        val target = lastShown[0] ?: return@AnimatedVisibility
         Box(
             modifier = Modifier
                 .fillMaxSize()

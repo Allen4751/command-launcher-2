@@ -1,5 +1,7 @@
 package com.example.ui.home
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.Intent
 import android.graphics.Bitmap
@@ -100,10 +102,26 @@ fun GlassNotificationBanner(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalAuraGlass.current
-    var dragUp by remember { mutableFloatStateOf(0f) }
+    val offsetX = remember { Animatable(0f) }
+    val offsetY = remember { Animatable(0f) }
+    var held by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val dismiss by rememberUpdatedState(onDismiss)
+    // Keeps the content on screen while the banner animates away.
+    val lastShown = remember { arrayOfNulls<LauncherNotification>(1) }
+    if (notification != null) lastShown[0] = notification
 
-    LaunchedEffect(notification?.key) {
+    LaunchedEffect(notification) {
         if (notification != null) {
+            held = false
+            offsetX.snapTo(0f)
+            offsetY.snapTo(0f)
+        }
+    }
+
+    // The countdown waits while a finger is on the banner.
+    LaunchedEffect(notification?.key, held) {
+        if (notification != null && !held) {
             delay(4500L)
             onDismiss()
         }
@@ -124,7 +142,7 @@ fun GlassNotificationBanner(
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        val current = notification ?: return@AnimatedVisibility
+        val current = lastShown[0] ?: return@AnimatedVisibility
         val app = appsByPackage[current.packageName]
         val bmp by produceState<Bitmap?>(
             initialValue = app?.let(getCachedIcon),
@@ -142,13 +160,38 @@ fun GlassNotificationBanner(
                 modifier = Modifier
                     .widthIn(max = 460.dp)
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        translationX = offsetX.value
+                        translationY = offsetY.value
+                        alpha = 1f - (abs(offsetX.value) / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.8f)
+                    }
+                    // Swipe left, right or up to put the banner away.
                     .pointerInput(current.key) {
-                        detectVerticalDragGestures(
-                            onDragStart = { dragUp = 0f },
-                            onVerticalDrag = { _, dy -> dragUp += dy },
+                        fun settle() {
+                            held = false
+                            scope.launch { offsetX.animateTo(0f) }
+                            scope.launch { offsetY.animateTo(0f) }
+                        }
+                        detectDragGestures(
+                            onDragStart = { held = true },
+                            onDragCancel = { settle() },
                             onDragEnd = {
-                                if (dragUp < -36f) onDismiss()
-                                dragUp = 0f
+                                val x = offsetX.value
+                                when {
+                                    abs(x) > size.width * 0.25f -> scope.launch {
+                                        offsetX.animateTo(if (x > 0) size.width * 1.3f else -size.width * 1.3f)
+                                        dismiss()
+                                    }
+                                    offsetY.value < -28.dp.toPx() -> dismiss()
+                                    else -> settle()
+                                }
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                scope.launch {
+                                    offsetX.snapTo(offsetX.value + amount.x)
+                                    offsetY.snapTo((offsetY.value + amount.y).coerceAtMost(0f))
+                                }
                             }
                         )
                     }

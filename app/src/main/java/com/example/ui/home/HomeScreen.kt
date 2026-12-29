@@ -1,5 +1,14 @@
 package com.example.ui.home
 
+import kotlin.math.abs
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.RepeatMode
 import com.example.ui.components.SquircleIconImage
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.positionInRoot
@@ -97,6 +106,18 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+@Composable
+private fun Modifier.wobble(seed: Int): Modifier {
+    val transition = rememberInfiniteTransition(label = "wobble")
+    val angle by transition.animateFloat(
+        initialValue = -1.4f,
+        targetValue = 1.4f,
+        animationSpec = infiniteRepeatable(tween(130 + seed % 3 * 20), RepeatMode.Reverse),
+        label = "wobble_angle"
+    )
+    return graphicsLayer { rotationZ = if (seed % 2 == 0) angle else -angle }
+}
 
 private sealed interface GridEntry {
     val sortPos: Int
@@ -513,6 +534,16 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer {
+                                if (!settings.performanceMode) {
+                                    val away = abs(
+                                        pagerState.currentPage - pageIndex + pagerState.currentPageOffsetFraction
+                                    ).coerceIn(0f, 1f)
+                                    alpha = 1f - away * 0.5f
+                                    scaleX = 1f - away * 0.08f
+                                    scaleY = 1f - away * 0.08f
+                                }
+                            }
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                         contentAlignment = Alignment.TopCenter
                     ) {
@@ -534,14 +565,24 @@ fun HomeScreen(
                                 val entry = placement.entry
                                 // Keyed so a widget's view follows it when it is moved.
                                 key(entry.id) {
+                                    val x by animateDpAsState(
+                                        targetValue = cellWidth * placement.column,
+                                        animationSpec = if (settings.performanceMode) snap() else spring(),
+                                        label = "item_x"
+                                    )
+                                    val y by animateDpAsState(
+                                        targetValue = cellHeight * placement.row,
+                                        animationSpec = if (settings.performanceMode) snap() else spring(),
+                                        label = "item_y"
+                                    )
+                                    val wobble = isEditingLayout && !settings.performanceMode &&
+                                        entry !is GridEntry.WidgetEntry
                                     Box(
                                         modifier = Modifier
-                                            .offset(
-                                                x = cellWidth * placement.column,
-                                                y = cellHeight * placement.row
-                                            )
+                                            .offset(x = x, y = y)
                                             .size(cellWidth * placement.width, cellHeight * placement.height)
-                                            .zIndex(if (dragId == entry.id) 1f else 0f),
+                                            .zIndex(if (dragId == entry.id) 1f else 0f)
+                                            .then(if (wobble) Modifier.wobble(placement.column + placement.row) else Modifier),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         when (entry) {

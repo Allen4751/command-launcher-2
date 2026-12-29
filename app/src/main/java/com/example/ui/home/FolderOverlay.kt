@@ -223,6 +223,10 @@ fun FolderOverlay(
         if (folder != null) editableName = folder.name
     }
 
+    // Keeps the content on screen while it animates closed.
+    val lastShown = remember { arrayOfNulls<FolderData>(1) }
+    if (folder != null) lastShown[0] = folder
+
     AnimatedVisibility(
         visible = folder != null,
         enter = fadeIn() + scaleIn(
@@ -234,7 +238,7 @@ fun FolderOverlay(
         ),
         exit = fadeOut() + scaleOut(targetScale = 0.80f)
     ) {
-        val currentFolder = folder ?: return@AnimatedVisibility
+        val currentFolder = lastShown[0] ?: return@AnimatedVisibility
         val folderApps = remember(currentFolder.appKeys, appsByKey) {
             currentFolder.appKeys.mapNotNull { appsByKey[it] }
         }
