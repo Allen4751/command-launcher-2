@@ -109,6 +109,11 @@ private sealed interface GridEntry {
     data class FolderEntry(val folder: FolderData, override val sortPos: Int) : GridEntry {
         override val id: String get() = folder.id
     }
+
+    data class WidgetEntry(val widget: WidgetData) : GridEntry {
+        override val sortPos: Int get() = widget.position
+        override val id: String get() = widget.id
+    }
 }
 
 /**
@@ -222,11 +227,9 @@ fun HomeScreen(
         val key = id.removePrefix(DOCK_PREFIX)
         val isApp = !isWidget && key in appsByKey
         val current = pagerState.currentPage
-        fun idsOn(index: Int): List<String> {
-            val page = gridPages.getOrNull(index) ?: return emptyList()
-            return if (isWidget) page.widgetRows.flatMap { row -> row.widgets.map { it.id } }
-            else page.entries.map { it.id }
-        }
+        fun idsOn(index: Int): List<String> =
+            gridPages.getOrNull(index)?.placements?.map { it.entry.id }.orEmpty()
+
         if (isApp && itemBounds[DOCK_AREA]?.contains(point) == true) {
             val target = dockKeys.firstOrNull { it != key && itemBounds[DOCK_PREFIX + it]?.contains(point) == true }
             // Dropping a dock icon back on itself changes nothing.
@@ -252,7 +255,7 @@ fun HomeScreen(
             over != null -> {
                 val bounds = itemBounds[over]
                 // Middle of the target groups into a folder; its sides reorder.
-                if (isApp && !fromDock && bounds != null &&
+                if (isApp && !fromDock && bounds != null && layout.widgets.none { it.id == over } &&
                     bounds.deflate(bounds.width * 0.28f).contains(point)
                 ) {
                     onGroupItems(key, over)
@@ -507,118 +510,97 @@ fun HomeScreen(
                         .testTag("home_pager")
                 ) { pageIndex ->
                     val page = pages.getOrNull(pageIndex) ?: return@HorizontalPager
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        contentAlignment = Alignment.TopCenter
                     ) {
-                        page.widgetRows.forEach { group ->
-                            Row(
-                                modifier = Modifier
-                                    .widthIn(max = if (compact) 900.dp else 560.dp)
-                                    .fillMaxWidth()
-                                    .height(cellHeight * group.rows)
-                                    .zIndex(if (group.widgets.any { it.id == dragId }) 1f else 0f)
-                            ) {
-                                group.widgets.forEach { widget ->
-                                    key(widget.id) {
-                                        HostedWidgetCard(
-                                            widget = widget,
-                                            appWidgetHost = appWidgetHost,
-                                            isEditing = isEditingLayout,
-                                            maxCols = settings.gridColumns,
-                                            maxRows = (settings.gridRows - 2).coerceAtLeast(2),
-                                            onResize = { c, r -> onResizeWidget(widget.id, c, r) },
-                                            onRemove = { onRemoveWidget(widget.id) },
-                                            onLongPress = { onToggleEditLayout(true) },
-                                            modifier = Modifier
-                                                .weight(widgetSpan(widget, settings.gridColumns).toFloat())
-                                                .fillMaxHeight()
-                                                .padding(3.dp)
-                                                .then(draggable(widget.id, isWidget = true))
-                                        )
-                                    }
-                                }
-                                val spare = settings.gridColumns -
-                                    group.widgets.sumOf { widgetSpan(it, settings.gridColumns) }
-                                if (spare > 0) Spacer(modifier = Modifier.weight(spare.toFloat()))
-                            }
+                        if (page.placements.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.home_empty_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = wallpaperGlass.iconLabelText.copy(alpha = 0.72f),
+                                modifier = Modifier.padding(top = if (compact) 16.dp else 120.dp)
+                            )
                         }
-
-                        if (page.entries.isEmpty() && page.widgetRows.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = if (compact) 16.dp else 120.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.home_empty_hint),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = wallpaperGlass.iconLabelText.copy(alpha = 0.72f)
-                                )
-                            }
-                        }
-                        page.entries.chunked(cols).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier
-                                    .widthIn(max = if (compact) 900.dp else 560.dp)
-                                    .fillMaxWidth()
-                                    .height(cellHeight)
-                                    .zIndex(if (rowItems.any { it.id == dragId }) 1f else 0f),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                rowItems.forEach { entry ->
-                                    key(entry.id) {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .widthIn(max = if (compact) 900.dp else 560.dp)
+                                .fillMaxSize()
+                        ) {
+                            val cellWidth = maxWidth / cols
+                            page.placements.forEach { placement ->
+                                val entry = placement.entry
+                                // Keyed so a widget's view follows it when it is moved.
+                                key(entry.id) {
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .then(draggable(entry.id, isWidget = false))
+                                            .offset(
+                                                x = cellWidth * placement.column,
+                                                y = cellHeight * placement.row
+                                            )
+                                            .size(cellWidth * placement.width, cellHeight * placement.height)
+                                            .zIndex(if (dragId == entry.id) 1f else 0f),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                    when (entry) {
-                                        is GridEntry.AppEntry -> {
-                                            AppIconTile(
-                                                app = entry.app,
-                                                iconPackVersion = uiState.iconPackVersion,
-                                                cachedBitmap = getCachedIcon(entry.app),
-                                                loadIcon = loadIcon,
-                                                badgeCount = if (settings.showNotificationBadges) {
-                                                    uiState.notificationBadgeCounts[entry.app.packageName] ?: 0
-                                                } else 0,
-                                                showLabel = settings.showIconLabels,
-                                                iconSize = tileIcon,
-                                                onClick = { onLaunchApp(entry.app, null) },
-                                                onLaunchWithView = { view -> onLaunchApp(entry.app, view) },
-                                                onLongClick = { onLongPressApp(entry.app) },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("home_app_${entry.app.packageName}")
-                                            )
+                                        when (entry) {
+                                            is GridEntry.AppEntry -> {
+                                                AppIconTile(
+                                                    app = entry.app,
+                                                    iconPackVersion = uiState.iconPackVersion,
+                                                    cachedBitmap = getCachedIcon(entry.app),
+                                                    loadIcon = loadIcon,
+                                                    badgeCount = if (settings.showNotificationBadges) {
+                                                        uiState.notificationBadgeCounts[entry.app.packageName] ?: 0
+                                                    } else 0,
+                                                    showLabel = settings.showIconLabels,
+                                                    iconSize = tileIcon,
+                                                    onClick = { onLaunchApp(entry.app, null) },
+                                                    onLaunchWithView = { view -> onLaunchApp(entry.app, view) },
+                                                    onLongClick = { onLongPressApp(entry.app) },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .then(draggable(entry.id, isWidget = false))
+                                                        .testTag("home_app_${entry.app.packageName}")
+                                                )
+                                            }
+                                            is GridEntry.FolderEntry -> {
+                                                FolderTile(
+                                                    folder = entry.folder,
+                                                    appsByKey = appsByKey,
+                                                    iconPackVersion = uiState.iconPackVersion,
+                                                    getCachedIcon = getCachedIcon,
+                                                    loadIcon = loadIcon,
+                                                    showLabel = settings.showIconLabels,
+                                                    iconSize = tileIcon,
+                                                    onClick = { onOpenFolder(entry.folder) },
+                                                    onLongClick = { onOpenFolder(entry.folder) },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .then(draggable(entry.id, isWidget = false))
+                                                        .testTag("home_folder_${entry.folder.id}")
+                                                )
+                                            }
+                                            is GridEntry.WidgetEntry -> {
+                                                val widget = entry.widget
+                                                HostedWidgetCard(
+                                                    widget = widget,
+                                                    appWidgetHost = appWidgetHost,
+                                                    isEditing = isEditingLayout,
+                                                    maxCols = settings.gridColumns,
+                                                    maxRows = (settings.gridRows - 2).coerceAtLeast(2),
+                                                    onResize = { c, r -> onResizeWidget(widget.id, c, r) },
+                                                    onRemove = { onRemoveWidget(widget.id) },
+                                                    onLongPress = { onToggleEditLayout(true) },
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(3.dp)
+                                                        .then(draggable(widget.id, isWidget = true))
+                                                )
+                                            }
                                         }
-                                        is GridEntry.FolderEntry -> {
-                                            FolderTile(
-                                                folder = entry.folder,
-                                                appsByKey = appsByKey,
-                                                iconPackVersion = uiState.iconPackVersion,
-                                                getCachedIcon = getCachedIcon,
-                                                loadIcon = loadIcon,
-                                                showLabel = settings.showIconLabels,
-                                                iconSize = tileIcon,
-                                                onClick = { onOpenFolder(entry.folder) },
-                                                onLongClick = { onOpenFolder(entry.folder) },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("home_folder_${entry.folder.id}")
-                                            )
-                                        }
                                     }
-                                    }
-                                    }
-                                }
-                                repeat(cols - rowItems.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }
@@ -717,14 +699,23 @@ private const val DOCK_AREA = "dock-area"
 private fun formatToday(): String =
     LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
 
-private class WidgetRow(val widgets: List<WidgetData>, val rows: Int)
+private class Placement(
+    val entry: GridEntry,
+    val column: Int,
+    val row: Int,
+    val width: Int,
+    val height: Int
+)
 
-private class HomePage(val widgetRows: List<WidgetRow>, val entries: List<GridEntry>)
+private class HomePage(val placements: List<Placement>)
 
 private fun widgetSpan(widget: WidgetData, gridColumns: Int): Int =
     widget.colSpan.coerceIn((gridColumns + 1) / 2, gridColumns)
 
-/** Splits saved pages into screenfuls: widgets first, side by side, then as many app rows as fit. */
+/**
+ * Splits saved pages into screenfuls. Items are taken in order and each goes into the first free
+ * spot it fits, so icons fill the space beside a widget. What doesn't fit leads the next page.
+ */
 private fun paginateHome(
     layout: HomeLayoutState,
     appsByKey: Map<String, AppInfo>,
@@ -733,41 +724,45 @@ private fun paginateHome(
     gridColumns: Int
 ): List<HomePage> {
     val pages = mutableListOf<HomePage>()
-    val widgets = mutableListOf<WidgetData>()
-    val entries = mutableListOf<GridEntry>()
+    var waiting = emptyList<GridEntry>()
     val savedPages = layout.pageCount.coerceAtLeast(1)
     var index = 0
-    while (index < savedPages || widgets.isNotEmpty() || entries.isNotEmpty()) {
+    while (index < savedPages || waiting.isNotEmpty()) {
         if (index < savedPages) {
-            widgets += layout.widgets.filter { it.page == index }
+            val widgets = layout.widgets.filter { it.page == index }.map { GridEntry.WidgetEntry(it) }
             val apps = layout.homeApps.filter { it.page == index }.mapNotNull { slot ->
                 appsByKey[slot.componentKey]?.let { GridEntry.AppEntry(it, slot.position) }
             }
             val folders = layout.folders
                 .filter { folder -> folder.page == index && folder.appKeys.any { it in appsByKey } }
                 .map { GridEntry.FolderEntry(it, it.position) }
-            entries += (apps + folders).sortedBy { it.sortPos }
+            waiting = waiting + (widgets + apps + folders).sortedBy { it.sortPos }
         }
-        val widgetRows = mutableListOf<WidgetRow>()
-        var usedRows = 0
-        while (widgets.isNotEmpty()) {
-            val group = mutableListOf<WidgetData>()
-            var span = 0
-            for (widget in widgets) {
-                val next = widgetSpan(widget, gridColumns)
-                if (span + next > gridColumns) break
-                group += widget
-                span += next
+        val taken = Array(rows) { BooleanArray(cols) }
+        val placements = mutableListOf<Placement>()
+        val left = mutableListOf<GridEntry>()
+        for (entry in waiting) {
+            var width = 1
+            var height = 1
+            if (entry is GridEntry.WidgetEntry) {
+                width = widgetSpan(entry.widget, gridColumns).coerceAtMost(cols)
+                height = entry.widget.rowSpan.coerceIn(1, (rows - 2).coerceAtLeast(1))
             }
-            val height = group.maxOf { it.rowSpan }.coerceIn(1, (rows - 2).coerceAtLeast(1))
-            if (usedRows + height > rows) break
-            widgetRows += WidgetRow(group, height)
-            usedRows += height
-            repeat(group.size) { widgets.removeAt(0) }
+            val spot = (0..rows - height).asSequence()
+                .flatMap { row -> (0..cols - width).asSequence().map { column -> row to column } }
+                .firstOrNull { (row, column) ->
+                    (row until row + height).all { r -> (column until column + width).none { taken[r][it] } }
+                }
+            if (spot == null) {
+                left += entry
+            } else {
+                val (row, column) = spot
+                for (r in row until row + height) for (c in column until column + width) taken[r][c] = true
+                placements += Placement(entry, column, row, width, height)
+            }
         }
-        val fit = entries.take((rows - usedRows) * cols)
-        repeat(fit.size) { entries.removeAt(0) }
-        pages += HomePage(widgetRows, fit)
+        waiting = left
+        pages += HomePage(placements)
         index++
     }
     return pages

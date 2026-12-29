@@ -89,7 +89,9 @@ data class WidgetData(
     val label: String,
     val page: Int,
     val colSpan: Int,
-    val rowSpan: Int
+    val rowSpan: Int,
+    /** Order among the page's icons. -1 keeps widgets saved by older versions at the top. */
+    val position: Int = -1
 )
 
 @Immutable

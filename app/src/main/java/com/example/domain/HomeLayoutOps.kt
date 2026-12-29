@@ -5,19 +5,15 @@ object HomeLayoutOps {
 
     private const val MAX_PAGE_INDEX = 5
 
+    /** Every item on the grid as (id, page, position), in the order it is stored. */
+    private fun placed(layout: HomeLayoutState): List<Triple<String, Int, Int>> =
+        layout.widgets.map { Triple(it.id, it.page, it.position) } +
+            layout.homeApps.map { Triple(it.componentKey, it.page, it.position) } +
+            layout.folders.map { Triple(it.id, it.page, it.position) }
+
     /** Moves an app, folder or widget to the target's place, or to the end of [page]. */
     fun moveItem(layout: HomeLayoutState, id: String, targetId: String?, page: Int): HomeLayoutState {
-        val widget = layout.widgets.firstOrNull { it.id == id }
-        if (widget != null) {
-            val targetIndex = layout.widgets.indexOfFirst { it.id == targetId }
-            val targetPage = layout.widgets.getOrNull(targetIndex)?.page ?: page.coerceIn(0, MAX_PAGE_INDEX)
-            val widgets = layout.widgets.filterNot { it.id == id }.toMutableList()
-            val insertAt = if (targetIndex >= 0) targetIndex.coerceAtMost(widgets.size) else widgets.size
-            widgets.add(insertAt, widget.copy(page = targetPage))
-            return layout.copy(widgets = widgets, pageCount = maxOf(layout.pageCount, targetPage + 1))
-        }
-        val placed = layout.homeApps.map { Triple(it.componentKey, it.page, it.position) } +
-            layout.folders.map { Triple(it.id, it.page, it.position) }
+        val placed = placed(layout)
         if (placed.none { it.first == id }) return layout
         val targetPage = placed.firstOrNull { it.first == targetId }?.second
             ?: page.coerceIn(0, MAX_PAGE_INDEX)
@@ -27,6 +23,9 @@ object HomeLayoutOps {
         reordered.add(if (targetIndex >= 0) targetIndex.coerceAtMost(reordered.size) else reordered.size, id)
         val positions = reordered.withIndex().associate { it.value to it.index }
         return layout.copy(
+            widgets = layout.widgets.map { widget ->
+                positions[widget.id]?.let { widget.copy(page = targetPage, position = it) } ?: widget
+            },
             homeApps = layout.homeApps.map { slot ->
                 positions[slot.componentKey]?.let { slot.copy(page = targetPage, position = it) } ?: slot
             },
@@ -74,8 +73,7 @@ object HomeLayoutOps {
     fun addToPage(layout: HomeLayoutState, key: String, page: Int): HomeLayoutState {
         if (layout.homeApps.any { it.componentKey == key }) return layout
         val target = page.coerceIn(0, MAX_PAGE_INDEX)
-        val taken = layout.homeApps.filter { it.page == target }.map { it.position } +
-            layout.folders.filter { it.page == target }.map { it.position }
+        val taken = placed(layout).filter { it.second == target }.map { it.third }
         val slot = HomeAppSlot(key, target, (taken.maxOrNull() ?: -1) + 1)
         return layout.copy(
             homeApps = layout.homeApps + slot,
