@@ -1,5 +1,7 @@
 package com.example.ui.home
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalConfiguration
 import android.graphics.Bitmap
 import android.view.View
@@ -36,7 +38,8 @@ fun DockBar(
     onLaunchApp: (AppInfo, View?) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    itemModifier: (AppInfo) -> Modifier = { Modifier }
 ) {
     val glass = LocalAuraGlass.current
     val dockShape = RoundedCornerShape(32.dp)
@@ -61,11 +64,13 @@ fun DockBar(
                     sheenAlpha = 0.18f
                 )
                 .padding(horizontal = 14.dp, vertical = if (compact) 2.dp else 12.dp)
+                .heightIn(min = if (compact) 44.dp else 80.dp)
                 .testTag("home_dock_bar"),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             dockApps.forEach { app ->
+                key(app.componentKey) {
                 AppIconTile(
                     app = app,
                     iconPackVersion = iconPackVersion,
@@ -83,8 +88,10 @@ fun DockBar(
                     onLongClick = { onLongPressApp(app) },
                     modifier = Modifier
                         .weight(1f)
+                        .then(itemModifier(app))
                         .testTag("dock_app_${app.packageName}")
                 )
+                }
             }
         }
     }

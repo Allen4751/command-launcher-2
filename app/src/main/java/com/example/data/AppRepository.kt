@@ -132,6 +132,11 @@ class AppRepository @Inject constructor(
             }
         }
 
+    fun isPackageInstalled(packageName: String): Boolean = runCatching {
+        @Suppress("DEPRECATION")
+        pm.getPackageInfo(packageName, 0)
+    }.isSuccess
+
     fun observePackageChanges(): Flow<Unit> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {

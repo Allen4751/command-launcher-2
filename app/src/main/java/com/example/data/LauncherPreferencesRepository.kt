@@ -1,5 +1,6 @@
 package com.example.data
 
+import kotlinx.coroutines.flow.first
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -68,6 +69,7 @@ class LauncherPreferencesRepository @Inject constructor(
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
         val HOME_LAYOUT_JSON = stringPreferencesKey("home_layout_json")
+        val KNOWN_APPS = stringSetPreferencesKey("known_apps")
         val UPDATE_REPO_OWNER = stringPreferencesKey("update_repo_owner")
         val UPDATE_REPO_NAME = stringPreferencesKey("update_repo_name")
         val UPDATE_BRANCH = stringPreferencesKey("update_branch")
@@ -177,6 +179,12 @@ class LauncherPreferencesRepository @Inject constructor(
             }
             prefs[Keys.UPDATE_CONTENT_REV] = contentRevision
         }
+    }
+
+    suspend fun knownApps(): Set<String> = dataStore.data.first()[Keys.KNOWN_APPS].orEmpty()
+
+    suspend fun saveKnownApps(keys: Set<String>) {
+        dataStore.edit { it[Keys.KNOWN_APPS] = keys }
     }
 
     suspend fun saveHomeLayout(layout: HomeLayoutState) {

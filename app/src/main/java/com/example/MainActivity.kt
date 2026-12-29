@@ -437,6 +437,8 @@ private fun AuraLauncherRoot(
                         onPageChanged = { homePage = it },
                         onMoveItem = viewModel::moveHomeItem,
                         onGroupItems = viewModel::groupItems,
+                        onMoveToDock = viewModel::moveToDock,
+                        onMoveFromDock = viewModel::moveFromDock,
                         modifier = Modifier.graphicsLayer {
                             alpha = homeAlphaState.value
                             scaleX = homeScaleState.value

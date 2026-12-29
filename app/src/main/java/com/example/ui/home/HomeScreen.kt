@@ -1,5 +1,10 @@
 package com.example.ui.home
 
+import com.example.ui.components.SquircleIconImage
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.produceState
 import com.example.ui.theme.usesLightWallpaperText
 import androidx.compose.ui.platform.LocalDensity
@@ -141,6 +146,8 @@ fun HomeScreen(
     onPageChanged: (Int) -> Unit,
     onMoveItem: (id: String, targetId: String?, page: Int) -> Unit,
     onGroupItems: (appKey: String, targetId: String) -> Unit,
+    onMoveToDock: (appKey: String, targetKey: String?) -> Unit,
+    onMoveFromDock: (appKey: String, targetId: String?, page: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalAuraGlass.current
@@ -199,8 +206,124 @@ fun HomeScreen(
 
     val accumulatedVerticalDrag = remember { mutableFloatStateOf(0f) }
 
+    // Edit mode: drag icons, folders and widgets; drop at a screen edge to change page, or in the dock.
+    val itemBounds = remember { HashMap<String, Rect>() }
+    var dragId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var ghostCenter by remember { mutableStateOf(Offset.Zero) }
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var gridPages by remember { mutableStateOf<List<HomePage>>(emptyList()) }
+    var gridWidthPx by remember { mutableFloatStateOf(0f) }
+    val edgePx = with(LocalDensity.current) { 36.dp.toPx() }
+    val dockKeys = dockApps.map { it.componentKey }
+
+    fun drop(id: String, isWidget: Boolean, point: Offset) {
+        val fromDock = id.startsWith(DOCK_PREFIX)
+        val key = id.removePrefix(DOCK_PREFIX)
+        val isApp = !isWidget && key in appsByKey
+        val current = pagerState.currentPage
+        fun idsOn(index: Int): List<String> {
+            val page = gridPages.getOrNull(index) ?: return emptyList()
+            return if (isWidget) page.widgetRows.flatMap { row -> row.widgets.map { it.id } }
+            else page.entries.map { it.id }
+        }
+        if (isApp && itemBounds[DOCK_AREA]?.contains(point) == true) {
+            val target = dockKeys.firstOrNull { it != key && itemBounds[DOCK_PREFIX + it]?.contains(point) == true }
+            // Dropping a dock icon back on itself changes nothing.
+            if (!fromDock || target != null) onMoveToDock(key, target)
+            return
+        }
+        fun move(target: String?, page: Int) {
+            if (fromDock) onMoveFromDock(key, target, page) else onMoveItem(key, target, page)
+        }
+        val over = idsOn(current).firstOrNull { it != key && itemBounds[it]?.contains(point) == true }
+        when {
+            point.x < edgePx && current > 0 -> {
+                move(idsOn(current - 1).lastOrNull(), current - 1)
+                scope.launch { pagerState.animateScrollToPage(current - 1) }
+            }
+            point.x > gridWidthPx - edgePx -> {
+                move(idsOn(current + 1).firstOrNull(), current + 1)
+                scope.launch {
+                    kotlinx.coroutines.delay(250L)
+                    pagerState.animateScrollToPage((current + 1).coerceAtMost(pagerState.pageCount - 1))
+                }
+            }
+            over != null -> {
+                val bounds = itemBounds[over]
+                // Middle of the target groups into a folder; its sides reorder.
+                if (isApp && !fromDock && bounds != null &&
+                    bounds.deflate(bounds.width * 0.28f).contains(point)
+                ) {
+                    onGroupItems(key, over)
+                } else {
+                    move(over, current)
+                }
+            }
+            fromDock -> move(null, current)
+        }
+    }
+
+    val latestDrop = remember { arrayOfNulls<(String, Boolean, Offset) -> Unit>(1) }
+    latestDrop[0] = { id, isWidget, point -> drop(id, isWidget, point) }
+
+    // App icons travel as a floating copy (so nothing clips them); folders and widgets move in place.
+    fun draggable(id: String, isWidget: Boolean): Modifier {
+        if (!isEditingLayout) return Modifier
+        val isApp = id.removePrefix(DOCK_PREFIX) in appsByKey
+        return Modifier
+            .zIndex(if (dragId == id) 1f else 0f)
+            .onGloballyPositioned { itemBounds[id] = it.boundsInRoot() }
+            .pointerInput(id) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    // Icons must not launch in edit mode; widgets keep their resize buttons tappable.
+                    if (!isWidget) down.consume()
+                    var total = Offset.Zero
+                    var dragging = false
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                                .firstOrNull { it.id == down.id } ?: break
+                            total += change.positionChange()
+                            val origin = itemBounds[id]?.topLeft ?: Offset.Zero
+                            if (!dragging && total.getDistance() > viewConfiguration.touchSlop) {
+                                dragging = true
+                                dragId = id
+                            }
+                            if (dragging || !isWidget) change.consume()
+                            if (dragging) {
+                                dragOffset = total
+                                ghostCenter = origin + down.position + total
+                            }
+                            if (!change.pressed) {
+                                if (dragging) latestDrop[0]?.invoke(id, isWidget, origin + down.position + total)
+                                break
+                            }
+                        }
+                    } finally {
+                        dragId = null
+                        dragOffset = Offset.Zero
+                    }
+                }
+            }
+            .graphicsLayer {
+                if (dragId == id) {
+                    if (isApp) {
+                        alpha = 0f
+                    } else {
+                        translationX = dragOffset.x
+                        translationY = dragOffset.y
+                        scaleX = 1.08f
+                        scaleY = 1.08f
+                    }
+                }
+            }
+    }
+
     Box(
         modifier = modifier
+            .onGloballyPositioned { rootOrigin = it.positionInRoot() }
             .fillMaxSize()
             .then(
                 if (!isOverlayActive) {
@@ -370,94 +493,10 @@ fun HomeScreen(
                 }
                 SideEffect { displayPageCount = pages.size }
 
-                // Edit mode: drag icons, folders and widgets to rearrange; drop at a screen edge to change page.
-                val itemBounds = remember { HashMap<String, Rect>() }
-                var dragId by remember { mutableStateOf<String?>(null) }
-                var dragOffset by remember { mutableStateOf(Offset.Zero) }
                 val screenWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
-                val edgePx = with(LocalDensity.current) { 36.dp.toPx() }
-
-                fun drop(id: String, isWidget: Boolean, point: Offset) {
-                    val current = pagerState.currentPage
-                    fun idsOn(index: Int): List<String> {
-                        val page = pages.getOrNull(index) ?: return emptyList()
-                        return if (isWidget) page.widgetRows.flatMap { row -> row.widgets.map { it.id } }
-                        else page.entries.map { it.id }
-                    }
-                    val over = idsOn(current).firstOrNull { it != id && itemBounds[it]?.contains(point) == true }
-                    when {
-                        point.x < edgePx && current > 0 -> {
-                            val target = idsOn(current - 1).lastOrNull()
-                            onMoveItem(id, target, current - 1)
-                            scope.launch { pagerState.animateScrollToPage(current - 1) }
-                        }
-                        point.x > screenWidthPx - edgePx -> {
-                            onMoveItem(id, idsOn(current + 1).firstOrNull(), current + 1)
-                            scope.launch {
-                                kotlinx.coroutines.delay(250L)
-                                pagerState.animateScrollToPage((current + 1).coerceAtMost(pagerState.pageCount - 1))
-                            }
-                        }
-                        over != null -> {
-                            val bounds = itemBounds[over]
-                            val draggingApp = !isWidget && id in appsByKey
-                            // Middle of the target groups into a folder; its sides reorder.
-                            if (draggingApp && bounds != null &&
-                                bounds.deflate(bounds.width * 0.28f).contains(point)
-                            ) {
-                                onGroupItems(id, over)
-                            } else {
-                                onMoveItem(id, over, current)
-                            }
-                        }
-                    }
-                }
-
-                fun draggable(id: String, isWidget: Boolean): Modifier {
-                    if (!isEditingLayout) return Modifier
-                    return Modifier
-                        .zIndex(if (dragId == id) 1f else 0f)
-                        .onGloballyPositioned { itemBounds[id] = it.boundsInRoot() }
-                        .pointerInput(id, pages) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                // Icons must not launch in edit mode; widgets keep their resize buttons tappable.
-                                if (!isWidget) down.consume()
-                                var total = Offset.Zero
-                                var dragging = false
-                                try {
-                                    while (true) {
-                                        val change = awaitPointerEvent(PointerEventPass.Initial).changes
-                                            .firstOrNull { it.id == down.id } ?: break
-                                        total += change.positionChange()
-                                        if (!dragging && total.getDistance() > viewConfiguration.touchSlop) {
-                                            dragging = true
-                                            dragId = id
-                                        }
-                                        if (dragging || !isWidget) change.consume()
-                                        if (dragging) dragOffset = total
-                                        if (!change.pressed) {
-                                            val origin = itemBounds[id]?.topLeft
-                                            if (dragging && origin != null) {
-                                                drop(id, isWidget, origin + down.position + total)
-                                            }
-                                            break
-                                        }
-                                    }
-                                } finally {
-                                    dragId = null
-                                    dragOffset = Offset.Zero
-                                }
-                            }
-                        }
-                        .graphicsLayer {
-                            if (dragId == id) {
-                                translationX = dragOffset.x
-                                translationY = dragOffset.y
-                                scaleX = 1.08f
-                                scaleY = 1.08f
-                            }
-                        }
+                SideEffect {
+                    gridPages = pages
+                    gridWidthPx = screenWidthPx
                 }
 
                 HorizontalPager(
@@ -632,6 +671,9 @@ fun HomeScreen(
                 }
             }
 
+            val dockModifiers = dockApps.associate {
+                it.componentKey to draggable(DOCK_PREFIX + it.componentKey, isWidget = false)
+            }
             DockBar(
                 compact = compact,
                 dockApps = dockApps,
@@ -641,11 +683,36 @@ fun HomeScreen(
                 getCachedIcon = getCachedIcon,
                 loadIcon = loadIcon,
                 onLaunchApp = onLaunchApp,
-                onLongPressApp = onLongPressApp
+                onLongPressApp = onLongPressApp,
+                itemModifier = { dockModifiers[it.componentKey] ?: Modifier },
+                modifier = Modifier
+                    .zIndex(if (dragId?.startsWith(DOCK_PREFIX) == true) 1f else 0f)
+                    .onGloballyPositioned { itemBounds[DOCK_AREA] = it.boundsInRoot() }
+            )
+        }
+
+        val dragged = dragId?.let { appsByKey[it.removePrefix(DOCK_PREFIX)] }
+        if (dragged != null) {
+            val half = with(LocalDensity.current) { 32.dp.toPx() }
+            SquircleIconImage(
+                bitmap = getCachedIcon(dragged),
+                label = dragged.label,
+                iconSize = 64.dp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset {
+                        IntOffset(
+                            (ghostCenter.x - rootOrigin.x - half).toInt(),
+                            (ghostCenter.y - rootOrigin.y - half).toInt()
+                        )
+                    }
             )
         }
     }
 }
+
+private const val DOCK_PREFIX = "dock:"
+private const val DOCK_AREA = "dock-area"
 
 private fun formatToday(): String =
     LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))

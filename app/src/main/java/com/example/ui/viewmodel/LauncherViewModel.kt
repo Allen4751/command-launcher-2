@@ -1,5 +1,9 @@
 package com.example.ui.viewmodel
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import com.example.domain.HomeLayoutOps
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -113,6 +117,7 @@ class LauncherViewModel @Inject constructor(
             if (fresh != _allAppsFlow.value) {
                 _allAppsFlow.value = fresh
             }
+            placeNewApps(fresh)
             _uiState.update {
                 it.copy(
                     isDefaultLauncher = appRepository.isDefaultLauncher(),
@@ -319,6 +324,7 @@ class LauncherViewModel @Inject constructor(
         viewModelScope.launch {
             val apps = appRepository.loadInstalledApps()
             _allAppsFlow.value = apps
+            placeNewApps(apps)
             _uiState.update {
                 it.copy(
                     isDefaultLauncher = appRepository.isDefaultLauncher(),
@@ -438,39 +444,35 @@ class LauncherViewModel @Inject constructor(
         }
     }
 
-    /** Drag and drop: move an app, folder or widget to the target's place, or to the end of [page]. */
     fun moveHomeItem(id: String, targetId: String?, page: Int) {
-        updateLayout { layout ->
-            val widget = layout.widgets.firstOrNull { it.id == id }
-            if (widget != null) {
-                val targetIndex = layout.widgets.indexOfFirst { it.id == targetId }
-                val targetPage = layout.widgets.getOrNull(targetIndex)?.page ?: page.coerceIn(0, 5)
-                val widgets = layout.widgets.filterNot { it.id == id }.toMutableList()
-                val insertAt = if (targetIndex >= 0) targetIndex.coerceAtMost(widgets.size) else widgets.size
-                widgets.add(insertAt, widget.copy(page = targetPage))
-                return@updateLayout layout.copy(
-                    widgets = widgets,
-                    pageCount = maxOf(layout.pageCount, targetPage + 1)
-                )
-            }
-            val placed = layout.homeApps.map { Triple(it.componentKey, it.page, it.position) } +
-                layout.folders.map { Triple(it.id, it.page, it.position) }
-            if (placed.none { it.first == id }) return@updateLayout layout
-            val targetPage = placed.firstOrNull { it.first == targetId }?.second ?: page.coerceIn(0, 5)
-            val order = placed.filter { it.second == targetPage }.sortedBy { it.third }.map { it.first }
-            val targetIndex = order.indexOf(targetId)
-            val reordered = order.filterNot { it == id }.toMutableList()
-            reordered.add(if (targetIndex >= 0) targetIndex.coerceAtMost(reordered.size) else reordered.size, id)
-            val positions = reordered.withIndex().associate { it.value to it.index }
-            layout.copy(
-                homeApps = layout.homeApps.map { slot ->
-                    positions[slot.componentKey]?.let { slot.copy(page = targetPage, position = it) } ?: slot
-                },
-                folders = layout.folders.map { folder ->
-                    positions[folder.id]?.let { folder.copy(page = targetPage, position = it) } ?: folder
-                },
-                pageCount = maxOf(layout.pageCount, targetPage + 1)
-            )
+        updateLayout { HomeLayoutOps.moveItem(it, id, targetId, page) }
+    }
+
+    fun moveToDock(key: String, targetKey: String?) {
+        val installed = _uiState.value.allApps.map { it.componentKey }.toSet()
+        val maxDock = _uiState.value.settings.dockCount
+        updateLayout { HomeLayoutOps.moveToDock(it, key, targetKey, installed, maxDock) }
+    }
+
+    fun moveFromDock(key: String, targetId: String?, page: Int) {
+        updateLayout { HomeLayoutOps.moveFromDock(it, key, targetId, page) }
+    }
+
+    private val newAppsMutex = Mutex()
+
+    /** Puts apps installed since the last look onto the home screen. */
+    private suspend fun placeNewApps(apps: List<AppInfo>) = newAppsMutex.withLock {
+        if (apps.isEmpty()) return@withLock
+        val installed = apps.map { it.componentKey }
+        val known = prefsRepository.knownApps()
+        // Remember apps that are only disabled or mid-update so they don't count as new later.
+        val stillThere = known.filter { appRepository.isPackageInstalled(it.substringBefore('/')) }
+        prefsRepository.saveKnownApps(stillThere.toSet() + installed)
+        if (known.isEmpty()) return@withLock
+        val added = installed.filterNot { it in known }
+        val layout = prefsRepository.homeLayoutFlow.first()
+        if (added.isNotEmpty() && layout.initialized) {
+            prefsRepository.saveHomeLayout(HomeLayoutOps.addNewApps(layout, added))
         }
     }
 
