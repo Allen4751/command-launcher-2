@@ -270,6 +270,18 @@ private fun AuraLauncherRoot(
         }
     }
 
+    // The drawer and folders stay up while an app opens, so home doesn't flash past first.
+    // They are closed once the launcher is out of sight, before it is next drawn.
+    remember(leftCount) {
+        if (leftCount > 0) {
+            isDrawerOpen = false
+            openedFolderId = null
+            showHiddenAppsSheet = false
+            viewModel.updateSearchQuery("")
+        }
+        leftCount
+    }
+
     val openedFolder = remember(uiState.homeLayout.folders, openedFolderId) {
         uiState.homeLayout.folders.firstOrNull { it.id == openedFolderId }
     }
@@ -290,18 +302,6 @@ private fun AuraLauncherRoot(
     BackHandler {
         if (currentScreen != AppScreen.HOME) currentScreen = AppScreen.HOME
         else isEditingLayout = false
-    }
-
-    // The drawer and folders stay up while an app opens, so home doesn't flash past first.
-    // They are closed once the launcher is out of sight, before it is next drawn.
-    remember(leftCount) {
-        if (leftCount > 0) {
-            isDrawerOpen = false
-            openedFolderId = null
-            showHiddenAppsSheet = false
-            viewModel.updateSearchQuery("")
-        }
-        leftCount
     }
 
     // Pressing the system Home button returns to a clean home screen.
