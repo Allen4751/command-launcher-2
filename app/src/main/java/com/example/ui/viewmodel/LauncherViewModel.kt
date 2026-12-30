@@ -71,7 +71,7 @@ data class LauncherUiState(
     val isDefaultLauncher: Boolean = false,
     val activeNotifications: List<LauncherNotification> = emptyList(),
     val notificationBadgeCounts: Map<String, Int> = emptyMap(),
-    val latestBannerNotification: LauncherNotification? = null,
+    val bannerNotifications: List<LauncherNotification> = emptyList(),
     val hasNotificationAccess: Boolean = false,
     val updateConfig: UpdateCheckConfig = UpdateCheckConfig(),
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
@@ -189,16 +189,16 @@ class LauncherViewModel @Inject constructor(
             combine(
                 AuraNotificationListenerService.notifications,
                 AuraNotificationListenerService.badgeCounts,
-                AuraNotificationListenerService.latestBannerNotification,
+                AuraNotificationListenerService.banners,
                 AuraNotificationListenerService.isConnected
-            ) { list, badges, banner, connected ->
-                NotificationSnapshot(list, badges, banner, connected)
+            ) { list, badges, banners, connected ->
+                NotificationSnapshot(list, badges, banners, connected)
             }.collect { snap ->
                 _uiState.update { state ->
                     state.copy(
                         activeNotifications = snap.notifications,
                         notificationBadgeCounts = snap.badges,
-                        latestBannerNotification = snap.banner,
+                        bannerNotifications = snap.banners,
                         hasNotificationAccess = snap.connected
                     )
                 }
@@ -209,7 +209,7 @@ class LauncherViewModel @Inject constructor(
     private data class NotificationSnapshot(
         val notifications: List<LauncherNotification>,
         val badges: Map<String, Int>,
-        val banner: LauncherNotification?,
+        val banners: List<LauncherNotification>,
         val connected: Boolean
     )
 
@@ -767,7 +767,7 @@ class LauncherViewModel @Inject constructor(
         if (notification.isClearable) {
             AuraNotificationListenerService.dismissNotification(notification.key)
         } else {
-            AuraNotificationListenerService.dismissBanner()
+            AuraNotificationListenerService.dismissBanner(notification.key)
         }
     }
 
@@ -779,8 +779,8 @@ class LauncherViewModel @Inject constructor(
         AuraNotificationListenerService.clearAll()
     }
 
-    fun dismissBanner() {
-        AuraNotificationListenerService.dismissBanner()
+    fun dismissBanner(key: String) {
+        AuraNotificationListenerService.dismissBanner(key)
     }
 
     // ---- Search Actions ----

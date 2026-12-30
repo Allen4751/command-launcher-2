@@ -65,7 +65,7 @@ import com.example.ui.drawer.AppDrawerSheet
 import com.example.ui.home.AppContextMenuOverlay
 import com.example.ui.home.EmptySpaceActionsSheet
 import com.example.ui.home.FolderOverlay
-import com.example.ui.home.GlassNotificationBanner
+import com.example.ui.home.GlassNotificationBanners
 import com.example.ui.home.GlassNotificationCenter
 import com.example.ui.home.HomeScreen
 import com.example.ui.home.QuickThemeSheet
@@ -519,8 +519,8 @@ private fun AuraLauncherRoot(
 
         // Live floating frosted-glass notification banner on Home
         if (currentScreen == AppScreen.HOME && !isNotificationsOpen && !isDrawerOpen) {
-            GlassNotificationBanner(
-                notification = uiState.latestBannerNotification,
+            GlassNotificationBanners(
+                notifications = uiState.bannerNotifications,
                 appsByPackage = appsByPackage,
                 iconPackVersion = uiState.iconPackVersion,
                 getCachedIcon = viewModel::getCachedIconBitmap,

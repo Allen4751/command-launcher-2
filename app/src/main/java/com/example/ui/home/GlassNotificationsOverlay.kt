@@ -24,6 +24,8 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.runtime.key
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -87,19 +89,52 @@ import com.example.ui.theme.frostedGlass
 import kotlinx.coroutines.delay
 
 /**
- * Floating iOS-style frosted-glass notification banner shown at the top of Home
- * when a new notification arrives (powered by AuraNotificationListenerService).
+ * Floating frosted-glass notification cards at the top of Home, newest first, one per
+ * notification so that different apps are never mixed together.
  */
 @Composable
-fun GlassNotificationBanner(
-    notification: LauncherNotification?,
+fun GlassNotificationBanners(
+    notifications: List<LauncherNotification>,
     appsByPackage: Map<String, AppInfo>,
     iconPackVersion: Int,
     getCachedIcon: (AppInfo) -> Bitmap?,
     loadIcon: suspend (AppInfo) -> Bitmap?,
     onOpen: (LauncherNotification) -> Unit,
-    onDismiss: () -> Unit,
+    onDismiss: (String) -> Unit,
     modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        notifications.forEach { notification ->
+            key(notification.key) {
+                BannerCard(
+                    current = notification,
+                    app = appsByPackage[notification.packageName],
+                    iconPackVersion = iconPackVersion,
+                    getCachedIcon = getCachedIcon,
+                    loadIcon = loadIcon,
+                    onOpen = onOpen,
+                    onDismiss = { onDismiss(notification.key) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BannerCard(
+    current: LauncherNotification,
+    app: AppInfo?,
+    iconPackVersion: Int,
+    getCachedIcon: (AppInfo) -> Bitmap?,
+    loadIcon: suspend (AppInfo) -> Bitmap?,
+    onOpen: (LauncherNotification) -> Unit,
+    onDismiss: () -> Unit
 ) {
     val glass = LocalAuraGlass.current
     val offsetX = remember { Animatable(0f) }
@@ -107,28 +142,26 @@ fun GlassNotificationBanner(
     var held by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismiss)
-    // Keeps the content on screen while the banner animates away.
-    val lastShown = remember { arrayOfNulls<LauncherNotification>(1) }
-    if (notification != null) lastShown[0] = notification
-
-    LaunchedEffect(notification) {
-        if (notification != null) {
-            held = false
-            offsetX.snapTo(0f)
-            offsetY.snapTo(0f)
-        }
+    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+    fun close() {
+        shown.targetState = false
     }
 
-    // The countdown waits while a finger is on the banner.
-    LaunchedEffect(notification?.key, held) {
-        if (notification != null && !held) {
+    // Removed only once the closing animation has finished.
+    LaunchedEffect(shown.isIdle, shown.currentState) {
+        if (shown.isIdle && !shown.currentState && !shown.targetState) dismiss()
+    }
+
+    // The countdown waits while a finger is on the card, and restarts if its content changes.
+    LaunchedEffect(current.timestamp, held) {
+        if (!held) {
             delay(4500L)
-            onDismiss()
+            close()
         }
     }
 
     AnimatedVisibility(
-        visible = notification != null,
+        visibleState = shown,
         enter = fadeIn() + slideInVertically(
             initialOffsetY = { -it },
             animationSpec = spring(
@@ -136,14 +169,8 @@ fun GlassNotificationBanner(
                 stiffness = Spring.StiffnessMediumLow
             )
         ),
-        exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+        exit = fadeOut() + slideOutVertically(targetOffsetY = { -it })
     ) {
-        val current = lastShown[0] ?: return@AnimatedVisibility
-        val app = appsByPackage[current.packageName]
         val bmp by produceState<Bitmap?>(
             initialValue = app?.let(getCachedIcon),
             key1 = current.packageName,
@@ -180,9 +207,9 @@ fun GlassNotificationBanner(
                                 when {
                                     abs(x) > size.width * 0.25f -> scope.launch {
                                         offsetX.animateTo(if (x > 0) size.width * 1.3f else -size.width * 1.3f)
-                                        dismiss()
+                                        close()
                                     }
-                                    offsetY.value < -28.dp.toPx() -> dismiss()
+                                    offsetY.value < -28.dp.toPx() -> close()
                                     else -> settle()
                                 }
                             },
@@ -244,7 +271,7 @@ fun GlassNotificationBanner(
                         )
                     }
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = { close() }) {
                     Icon(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = "Dismiss notification banner",

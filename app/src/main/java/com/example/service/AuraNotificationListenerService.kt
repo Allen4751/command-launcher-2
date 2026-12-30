@@ -44,15 +44,15 @@ class AuraNotificationListenerService : NotificationListenerService() {
         if (newItem != null && newItem.packageName != packageName && !isOngoingSystemNoise(sbn) &&
             !isGroupSummary(sbn) && !silentUpdate
         ) {
-            _latestBannerNotification.value = newItem
+            // Each notification keeps its own card; an update to one replaces only that card.
+            _banners.value = (listOf(newItem) + _banners.value.filterNot { it.key == newItem.key })
+                .take(MAX_BANNERS)
         }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
-        if (sbn != null && _latestBannerNotification.value?.key == sbn.key) {
-            _latestBannerNotification.value = null
-        }
+        if (sbn != null) dismissBanner(sbn.key)
         refreshActiveNotifications()
     }
 
@@ -118,9 +118,9 @@ class AuraNotificationListenerService : NotificationListenerService() {
         private val _badgeCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
         val badgeCounts: StateFlow<Map<String, Int>> = _badgeCounts.asStateFlow()
 
-        private val _latestBannerNotification = MutableStateFlow<LauncherNotification?>(null)
-        val latestBannerNotification: StateFlow<LauncherNotification?> =
-            _latestBannerNotification.asStateFlow()
+        private const val MAX_BANNERS = 3
+        private val _banners = MutableStateFlow<List<LauncherNotification>>(emptyList())
+        val banners: StateFlow<List<LauncherNotification>> = _banners.asStateFlow()
 
         fun isPermissionGranted(context: Context): Boolean {
             val flat = Settings.Secure.getString(
@@ -131,22 +131,20 @@ class AuraNotificationListenerService : NotificationListenerService() {
             return flat.split(':').any { it.equals(target, ignoreCase = true) }
         }
 
-        fun dismissBanner() {
-            _latestBannerNotification.value = null
+        fun dismissBanner(key: String) {
+            _banners.value = _banners.value.filterNot { it.key == key }
         }
 
         fun dismissNotification(key: String) {
             runCatching { instance?.cancelNotification(key) }
-            if (_latestBannerNotification.value?.key == key) {
-                _latestBannerNotification.value = null
-            }
+            dismissBanner(key)
             _notifications.value = _notifications.value.filterNot { it.key == key }
             _badgeCounts.value = _notifications.value.groupingBy { it.packageName }.eachCount()
         }
 
         fun clearAll() {
             runCatching { instance?.cancelAllNotifications() }
-            _latestBannerNotification.value = null
+            _banners.value = emptyList()
             _notifications.value = emptyList()
             _badgeCounts.value = emptyMap()
         }
