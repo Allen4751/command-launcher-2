@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import androidx.compose.material.icons.outlined.SwipeUp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -71,6 +72,7 @@ fun AppContextMenuOverlay(
     onAddToHome: (AppInfo) -> Unit,
     isInDock: Boolean,
     onRemoveFromDock: (AppInfo) -> Unit,
+    onChooseSwipeApp: (AppInfo) -> Unit,
     onMove: () -> Unit,
     onDismiss: () -> Unit,
     onLaunch: (AppInfo) -> Unit,
@@ -174,6 +176,13 @@ fun AppContextMenuOverlay(
                     ),
                     onClick = { onDismiss(); if (isInDock) onRemoveFromDock(target) else onPinToDock(target) }
                 )
+                if (isInDock) {
+                    ContextMenuRow(
+                        icon = Icons.Outlined.SwipeUp,
+                        label = stringResource(R.string.action_swipe_up_app),
+                        onClick = { onDismiss(); onChooseSwipeApp(target) }
+                    )
+                }
                 ContextMenuRow(
                     icon = Icons.Outlined.CreateNewFolder,
                     label = stringResource(R.string.action_new_folder),

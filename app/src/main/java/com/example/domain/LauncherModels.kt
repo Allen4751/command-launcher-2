@@ -138,6 +138,8 @@ data class LauncherSettings(
     val swipeDownAction: SwipeDownAction = SwipeDownAction.GLASS_NOTIFICATIONS,
     val doubleTapLock: Boolean = true,
     val swipeUpDrawer: Boolean = true,
+    /** Dock app key to the app that swiping up on its icon opens. */
+    val dockSwipeApps: Map<String, String> = emptyMap(),
     val recentAppKeys: List<String> = emptyList(),
     val hiddenApps: Set<String> = emptySet(),
     val pinHash: String? = null,

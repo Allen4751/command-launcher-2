@@ -206,5 +206,6 @@
     <string name="action_add_to_home">Add to Home screen</string>
     <string name="action_move">Move (drag to rearrange)</string>
     <string name="action_remove_from_dock">Remove from Dock</string>
+    <string name="action_swipe_up_app">Set swipe-up app</string>
     <string name="updates_downloading">Downloading %1$d%%</string>
 </resources>

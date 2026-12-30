@@ -879,6 +879,8 @@ class LauncherViewModel @Inject constructor(
         viewModelScope.launch { prefsRepository.setSwipeDownNotifications(enabled) }
     fun setSwipeDownAction(action: SwipeDownAction) =
         viewModelScope.launch { prefsRepository.setSwipeDownAction(action) }
+    fun setDockSwipeApp(dockKey: String, appKey: String?) =
+        viewModelScope.launch { prefsRepository.setDockSwipeApp(dockKey, appKey) }
     fun setDoubleTapLock(enabled: Boolean) = viewModelScope.launch { prefsRepository.setDoubleTapLock(enabled) }
     fun setSwipeUpDrawer(enabled: Boolean) = viewModelScope.launch { prefsRepository.setSwipeUpDrawer(enabled) }
 

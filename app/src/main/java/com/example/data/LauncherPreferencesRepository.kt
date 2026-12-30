@@ -70,6 +70,7 @@ class LauncherPreferencesRepository @Inject constructor(
         val PIN_SALT = stringPreferencesKey("pin_salt")
         val HOME_LAYOUT_JSON = stringPreferencesKey("home_layout_json")
         val KNOWN_APPS = stringSetPreferencesKey("known_apps")
+        val DOCK_SWIPE_APPS = stringSetPreferencesKey("dock_swipe_apps")
         val UPDATE_REPO_OWNER = stringPreferencesKey("update_repo_owner")
         val UPDATE_REPO_NAME = stringPreferencesKey("update_repo_name")
         val UPDATE_BRANCH = stringPreferencesKey("update_branch")
@@ -123,6 +124,8 @@ class LauncherPreferencesRepository @Inject constructor(
             doubleTapLock = prefs[Keys.DOUBLE_TAP_LOCK] ?: true,
             swipeUpDrawer = prefs[Keys.SWIPE_UP_DRAWER] ?: true,
             recentAppKeys = recentApps,
+            dockSwipeApps = prefs[Keys.DOCK_SWIPE_APPS].orEmpty()
+                .associate { it.substringBefore('\n') to it.substringAfter('\n') },
             hiddenApps = prefs[Keys.HIDDEN_APPS] ?: emptySet(),
             pinHash = prefs[Keys.PIN_HASH],
             pinSalt = prefs[Keys.PIN_SALT]
@@ -312,6 +315,14 @@ class LauncherPreferencesRepository @Inject constructor(
 
     suspend fun setDoubleTapLock(enabled: Boolean) {
         dataStore.edit { it[Keys.DOUBLE_TAP_LOCK] = enabled }
+    }
+
+    /** Sets or, with a null [appKey], clears what swiping up on a dock icon opens. */
+    suspend fun setDockSwipeApp(dockKey: String, appKey: String?) {
+        dataStore.edit { prefs ->
+            val others = prefs[Keys.DOCK_SWIPE_APPS].orEmpty().filterNot { it.substringBefore('\n') == dockKey }.toSet()
+            prefs[Keys.DOCK_SWIPE_APPS] = if (appKey == null) others else others + "$dockKey\n$appKey"
+        }
     }
 
     suspend fun setSwipeUpDrawer(enabled: Boolean) {

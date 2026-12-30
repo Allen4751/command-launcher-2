@@ -1,5 +1,12 @@
 package com.example
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import com.example.ui.theme.usesLightWallpaperText
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.luminance
@@ -184,6 +191,7 @@ private fun AuraLauncherRoot(
     var isEditingLayout by remember { mutableStateOf(false) }
     var openedFolderId by remember { mutableStateOf<String?>(null) }
     var contextMenuApp by remember { mutableStateOf<AppInfo?>(null) }
+    var swipeAppFor by remember { mutableStateOf<AppInfo?>(null) }
     var showEmptySpaceSheet by remember { mutableStateOf(false) }
     var showQuickThemeSheet by remember { mutableStateOf(false) }
     var showWallpaperPicker by remember { mutableStateOf(false) }
@@ -313,6 +321,7 @@ private fun AuraLauncherRoot(
         isEditingLayout = false
         openedFolderId = null
         contextMenuApp = null
+        swipeAppFor = null
         showEmptySpaceSheet = false
         showQuickThemeSheet = false
         showWallpaperPicker = false
@@ -603,6 +612,7 @@ private fun AuraLauncherRoot(
             },
             isInDock = contextMenuApp?.componentKey in uiState.homeLayout.dockApps,
             onRemoveFromDock = { viewModel.removeFromDock(it.componentKey) },
+            onChooseSwipeApp = { swipeAppFor = it },
             onAddToHome = {
                 viewModel.addAppToHome(it.componentKey, homePage)
                 isDrawerOpen = false
@@ -618,6 +628,27 @@ private fun AuraLauncherRoot(
             onRemoveFromHome = { viewModel.removeAppFromHome(it.componentKey) },
             onHideApp = { viewModel.hideApp(it.componentKey) }
         )
+
+        swipeAppFor?.let { dockApp ->
+            val current = uiState.settings.dockSwipeApps[dockApp.componentKey]
+            fun choose(appKey: String?) {
+                viewModel.setDockSwipeApp(dockApp.componentKey, appKey)
+                swipeAppFor = null
+            }
+            AlertDialog(
+                onDismissRequest = { swipeAppFor = null },
+                title = { Text("Swipe up on ${dockApp.label} opens") },
+                text = {
+                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                        item { SwipeAppRow("Nothing (open app drawer)", current == null) { choose(null) } }
+                        items(uiState.visibleApps, key = { it.componentKey }) { app ->
+                            SwipeAppRow(app.label, app.componentKey == current) { choose(app.componentKey) }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { swipeAppFor = null }) { Text("Cancel") } }
+            )
+        }
 
         // Long-press Empty Space Quick Menu
         if (showEmptySpaceSheet) {
@@ -730,4 +761,15 @@ private fun AuraLauncherRoot(
             )
         }
     }
+}
+
+@Composable
+private fun SwipeAppRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text = if (selected) "✓  $label" else label,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp)
+    )
 }

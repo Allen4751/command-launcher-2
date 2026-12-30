@@ -756,7 +756,11 @@ fun HomeScreen(
                 loadIcon = loadIcon,
                 onLaunchApp = onLaunchApp,
                 onLongPressApp = onLongPressApp,
-                itemModifier = { dockModifiers[it.componentKey] ?: Modifier },
+                itemModifier = { dockApp ->
+                    val upApp = settings.dockSwipeApps[dockApp.componentKey]?.let { appsByKey[it] }
+                    val drag = dockModifiers[dockApp.componentKey] ?: Modifier
+                    if (isEditingLayout || upApp == null) drag else drag.swipeUpToOpen(upApp) { onLaunchApp(upApp, null) }
+                },
                 modifier = Modifier
                     .zIndex(if (dragId?.startsWith(DOCK_PREFIX) == true) 1f else 0f)
                     .onGloballyPositioned { itemBounds[DOCK_AREA] = it.boundsInRoot() }
@@ -819,6 +823,18 @@ private fun View.snapshot(): ImageBitmap? = runCatching {
     draw(Canvas(bitmap))
     bitmap.asImageBitmap()
 }.getOrNull()
+
+/** Takes over upward swipes on an icon, so they open [key]'s app instead of the drawer. */
+private fun Modifier.swipeUpToOpen(key: Any, open: () -> Unit): Modifier = pointerInput(key) {
+    var travelled = 0f
+    detectVerticalDragGestures(
+        onDragStart = { travelled = 0f },
+        onDragEnd = { if (travelled < -40.dp.toPx()) open() }
+    ) { change, amount ->
+        change.consume()
+        travelled += amount
+    }
+}
 
 private const val DOCK_PREFIX = "dock:"
 private const val DOCK_AREA = "dock-area"
