@@ -11,6 +11,12 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.RepeatMode
 import com.example.ui.components.SquircleIconImage
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.foundation.Image
+import android.graphics.Canvas
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
@@ -245,6 +251,9 @@ fun HomeScreen(
     var dragStartPage by remember { mutableIntStateOf(0) }
     var dragSize by remember { mutableStateOf(IntSize.Zero) }
     var dragGrab by remember { mutableStateOf(Offset.Zero) }
+    val widgetViews = remember { HashMap<String, View>() }
+    var ghostImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    val haptic = LocalHapticFeedback.current
     var ghostCenter by remember { mutableStateOf(Offset.Zero) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     var gridPages by remember { mutableStateOf<List<HomePage>>(emptyList()) }
@@ -320,7 +329,10 @@ fun HomeScreen(
                 heldMs = 0L
                 val next = pagerState.targetPage + side
                 // Launched separately so that letting go mid-slide does not leave the pager half way.
-                if (next in 0 until pagerState.pageCount) scope.launch { pagerState.animateScrollToPage(next) }
+                if (next in 0 until pagerState.pageCount) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    scope.launch { pagerState.animateScrollToPage(next) }
+                }
             }
         }
     }
@@ -352,6 +364,8 @@ fun HomeScreen(
                                 dragStartPage = pagerState.currentPage
                                 dragSize = coords.size
                                 dragGrab = down.position
+                                ghostImage = if (isWidget) widgetViews[id]?.snapshot() else null
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 dragId = id
                             }
                             if (moving || !isWidget) change.consume()
@@ -663,6 +677,7 @@ fun HomeScreen(
                                                     widget = widget,
                                                     appWidgetHost = appWidgetHost,
                                                     isEditing = isEditingLayout,
+                                                    onViewReady = { widgetViews[widget.id] = it },
                                                     maxCols = settings.gridColumns,
                                                     maxRows = (settings.gridRows - 2).coerceAtLeast(2),
                                                     onResize = { c, r -> onResizeWidget(widget.id, c, r) },
@@ -783,15 +798,27 @@ fun HomeScreen(
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = name ?: "Widget",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                val image = ghostImage
+                if (name == null && image != null) {
+                    Image(bitmap = image, contentDescription = null, modifier = Modifier.fillMaxSize())
+                } else {
+                    Text(
+                        text = name ?: "Widget",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
     }
 }
+
+/** A picture of the widget to carry around. Some widgets refuse to draw this way, hence nullable. */
+private fun View.snapshot(): ImageBitmap? = runCatching {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    draw(Canvas(bitmap))
+    bitmap.asImageBitmap()
+}.getOrNull()
 
 private const val DOCK_PREFIX = "dock:"
 private const val DOCK_AREA = "dock-area"

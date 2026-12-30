@@ -3,6 +3,7 @@ package com.example.ui.home
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
@@ -65,7 +66,8 @@ fun HostedWidgetCard(
     onResize: (colSpan: Int, rowSpan: Int) -> Unit,
     onRemove: () -> Unit,
     onLongPress: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onViewReady: (View) -> Unit = {}
 ) {
     val context = LocalContext.current
     val glass = LocalAuraGlass.current
@@ -133,7 +135,7 @@ fun HostedWidgetCard(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
-                        }
+                        }.also(onViewReady)
                     },
                     // Tell the provider how much room it has so it can draw its real content.
                     update = { view ->
