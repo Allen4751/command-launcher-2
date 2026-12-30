@@ -239,6 +239,8 @@ fun HomeScreen(
 
     // Edit mode: drag icons, folders and widgets; hold near a side edge to change page, or drop in the dock.
     val itemBounds = remember { HashMap<String, Rect>() }
+    // Held across recompositions: the running gesture must see the same store the positions go into.
+    val itemNodes = remember { HashMap<String, LayoutCoordinates>() }
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragStartPage by remember { mutableIntStateOf(0) }
     var dragSize by remember { mutableStateOf(IntSize.Zero) }
@@ -326,11 +328,10 @@ fun HomeScreen(
     // The dragged item travels as a floating copy, so it stays under the finger while pages slide.
     fun draggable(id: String, isWidget: Boolean): Modifier {
         if (!isEditingLayout) return Modifier
-        var node: LayoutCoordinates? = null
         return Modifier
             .zIndex(if (dragId == id) 1f else 0f)
             .onGloballyPositioned {
-                node = it
+                itemNodes[id] = it
                 itemBounds[id] = it.boundsInRoot()
             }
             .pointerInput(id) {
@@ -345,7 +346,7 @@ fun HomeScreen(
                             val change = awaitPointerEvent(PointerEventPass.Initial).changes
                                 .firstOrNull { it.id == down.id } ?: break
                             total += change.positionChange()
-                            val coords = node?.takeIf { it.isAttached }
+                            val coords = itemNodes[id]?.takeIf { it.isAttached }
                             if (!moving && total.getDistance() > viewConfiguration.touchSlop && coords != null) {
                                 moving = true
                                 dragStartPage = pagerState.currentPage
