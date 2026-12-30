@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var appWidgetHost: AppWidgetHost
     private lateinit var appWidgetManager: AppWidgetManager
     private val homePressCount = mutableIntStateOf(0)
+    private val leftCount = mutableIntStateOf(0)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -141,7 +142,8 @@ class MainActivity : ComponentActivity() {
                     appWidgetHost = appWidgetHost,
                     appWidgetManager = appWidgetManager,
                     configureWidget = ::configureWidget,
-                    homePressCount = homePressCount.intValue
+                    homePressCount = homePressCount.intValue,
+                    leftCount = leftCount.intValue
                 )
             }
         }
@@ -159,6 +161,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         runCatching { appWidgetHost.stopListening() }
+        leftCount.intValue++
         super.onStop()
     }
 }
@@ -169,7 +172,8 @@ private fun AuraLauncherRoot(
     appWidgetHost: AppWidgetHost,
     appWidgetManager: AppWidgetManager,
     configureWidget: (Int, (Boolean) -> Unit) -> Unit,
-    homePressCount: Int
+    homePressCount: Int,
+    leftCount: Int
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -286,6 +290,18 @@ private fun AuraLauncherRoot(
     BackHandler {
         if (currentScreen != AppScreen.HOME) currentScreen = AppScreen.HOME
         else isEditingLayout = false
+    }
+
+    // The drawer and folders stay up while an app opens, so home doesn't flash past first.
+    // They are closed once the launcher is out of sight, before it is next drawn.
+    remember(leftCount) {
+        if (leftCount > 0) {
+            isDrawerOpen = false
+            openedFolderId = null
+            showHiddenAppsSheet = false
+            viewModel.updateSearchQuery("")
+        }
+        leftCount
     }
 
     // Pressing the system Home button returns to a clean home screen.
@@ -524,44 +540,48 @@ private fun AuraLauncherRoot(
             )
         }
 
-        // App Drawer with recent apps, calculator, universal search, and A-Z fast-scroll
-        if (currentScreen == AppScreen.HOME) {
-            AppDrawerSheet(
-                visible = isDrawerOpen && !isNotificationsOpen,
-                uiState = uiState,
-                getCachedIcon = viewModel::getCachedIconBitmap,
-                loadIcon = viewModel::loadIconBitmap,
-                onDismiss = {
-                    isDrawerOpen = false
-                    viewModel.updateSearchQuery("")
-                },
-                onQueryChange = viewModel::updateSearchQuery,
-                onToggleViewMode = viewModel::setDrawerViewMode,
-                onLaunchApp = viewModel::launchApp,
-                onLongPressApp = { contextMenuApp = it },
-                onOpenContact = viewModel::openContact,
-                onRequestContactsPermission = {
-                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
-                },
-                onOpenSettingShortcut = viewModel::openSettingShortcut,
-                onOpenWebSearch = viewModel::openWebSearch,
-                onOpenHiddenApps = { openHiddenAppsGuarded() }
-            )
+        key(leftCount) {
+            // App Drawer with recent apps, calculator, universal search, and A-Z fast-scroll
+            if (currentScreen == AppScreen.HOME) {
+                AppDrawerSheet(
+                    visible = isDrawerOpen && !isNotificationsOpen,
+                    uiState = uiState,
+                    getCachedIcon = viewModel::getCachedIconBitmap,
+                    loadIcon = viewModel::loadIconBitmap,
+                    onDismiss = {
+                        isDrawerOpen = false
+                        viewModel.updateSearchQuery("")
+                    },
+                    onQueryChange = viewModel::updateSearchQuery,
+                    onToggleViewMode = viewModel::setDrawerViewMode,
+                    onLaunchApp = viewModel::launchApp,
+                    onLongPressApp = { contextMenuApp = it },
+                    onOpenContact = viewModel::openContact,
+                    onRequestContactsPermission = {
+                        contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    },
+                    onOpenSettingShortcut = viewModel::openSettingShortcut,
+                    onOpenWebSearch = viewModel::openWebSearch,
+                    onOpenHiddenApps = { openHiddenAppsGuarded() }
+                )
+            }
         }
 
-        // Zoom-in Folder Overlay
-        FolderOverlay(
-            folder = openedFolder,
-            appsByKey = appsByKey,
-            iconPackVersion = uiState.iconPackVersion,
-            getCachedIcon = viewModel::getCachedIconBitmap,
-            loadIcon = viewModel::loadIconBitmap,
-            onDismiss = { openedFolderId = null },
-            onLaunchApp = { viewModel.launchApp(it) },
-            onRemoveAppFromFolder = viewModel::removeAppFromFolder,
-            onRenameFolder = viewModel::renameFolder,
-            onUngroupFolder = viewModel::ungroupFolder
-        )
+        key(leftCount) {
+            // Zoom-in Folder Overlay
+            FolderOverlay(
+                folder = openedFolder,
+                appsByKey = appsByKey,
+                iconPackVersion = uiState.iconPackVersion,
+                getCachedIcon = viewModel::getCachedIconBitmap,
+                loadIcon = viewModel::loadIconBitmap,
+                onDismiss = { openedFolderId = null },
+                onLaunchApp = { viewModel.launchApp(it) },
+                onRemoveAppFromFolder = viewModel::removeAppFromFolder,
+                onRenameFolder = viewModel::renameFolder,
+                onUngroupFolder = viewModel::ungroupFolder
+            )
+        }
 
         // Long-press App Context Menu
         val isContextAppOnHome = contextMenuApp?.let { target ->
@@ -664,7 +684,6 @@ private fun AuraLauncherRoot(
                 loadIcon = viewModel::loadIconBitmap,
                 onDismiss = { showHiddenAppsSheet = false },
                 onLaunchApp = {
-                    showHiddenAppsSheet = false
                     viewModel.launchApp(it)
                 },
                 onUnhideApp = viewModel::unhideApp

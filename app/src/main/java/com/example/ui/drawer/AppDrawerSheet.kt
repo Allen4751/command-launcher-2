@@ -396,7 +396,6 @@ fun AppDrawerSheet(
                         },
                         onLaunchApp = { app, view ->
                             onLaunchApp(app, view)
-                            onDismiss()
                         },
                         onLongPressApp = onLongPressApp,
                         onOpenContact = onOpenContact,
@@ -433,7 +432,6 @@ fun AppDrawerSheet(
                                     loadIcon = loadIcon,
                                     onLaunchApp = { app, view ->
                                         onLaunchApp(app, view)
-                                        onDismiss()
                                     },
                                     onLongPressApp = onLongPressApp
                                 )
@@ -452,11 +450,9 @@ fun AppDrawerSheet(
                                 labelColor = MaterialTheme.colorScheme.onSurface,
                                 onClick = {
                                     onLaunchApp(app, null)
-                                    onDismiss()
                                 },
                                 onLaunchWithView = { view ->
                                     onLaunchApp(app, view)
-                                    onDismiss()
                                 },
                                 onLongClick = { onLongPressApp(app) }
                             )
@@ -482,7 +478,6 @@ fun AppDrawerSheet(
                                         loadIcon = loadIcon,
                                         onLaunchApp = { app, view ->
                                             onLaunchApp(app, view)
-                                            onDismiss()
                                         },
                                         onLongPressApp = onLongPressApp,
                                         modifier = Modifier.padding(bottom = 8.dp)
@@ -513,7 +508,6 @@ fun AppDrawerSheet(
                                         loadIcon = loadIcon,
                                         onClick = {
                                             onLaunchApp(app, null)
-                                            onDismiss()
                                         },
                                         onLongClick = { onLongPressApp(app) }
                                     )

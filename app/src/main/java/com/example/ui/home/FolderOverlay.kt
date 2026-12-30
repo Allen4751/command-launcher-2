@@ -334,7 +334,6 @@ fun FolderOverlay(
                                 useWallpaperLabelShadow = false,
                                 labelColor = MaterialTheme.colorScheme.onSurface,
                                 onClick = {
-                                    onDismiss()
                                     onLaunchApp(app)
                                 },
                                 onLongClick = {
