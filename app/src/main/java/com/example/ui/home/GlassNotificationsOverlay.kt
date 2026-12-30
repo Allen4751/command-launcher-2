@@ -23,6 +23,12 @@ import androidx.compose.animation.core.Animatable
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.runtime.key
 import androidx.compose.animation.core.MutableTransitionState
@@ -89,8 +95,8 @@ import com.example.ui.theme.frostedGlass
 import kotlinx.coroutines.delay
 
 /**
- * Floating frosted-glass notification cards at the top of Home, newest first, one per
- * notification so that different apps are never mixed together.
+ * Floating frosted-glass notification card at the top of Home. Only the newest is shown: the one
+ * before it slides away as the new one drops in.
  */
 @Composable
 fun GlassNotificationBanners(
@@ -103,25 +109,34 @@ fun GlassNotificationBanners(
     onDismiss: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    AnimatedContent(
+        targetState = notifications.firstOrNull(),
+        // An update to the same notification changes its text in place, with no handover.
+        contentKey = { it?.key },
+        transitionSpec = {
+            (EnterTransition.None togetherWith
+                (slideOutHorizontally(tween(320)) { it } + fadeOut(tween(320))))
+                .using(SizeTransform(clip = false))
+        },
+        contentAlignment = Alignment.TopCenter,
+        label = "notification_banner",
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        notifications.forEach { notification ->
-            key(notification.key) {
-                BannerCard(
-                    current = notification,
-                    app = appsByPackage[notification.packageName],
-                    iconPackVersion = iconPackVersion,
-                    getCachedIcon = getCachedIcon,
-                    loadIcon = loadIcon,
-                    onOpen = onOpen,
-                    onDismiss = { onDismiss(notification.key) }
-                )
-            }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) { notification ->
+        if (notification == null) {
+            Spacer(modifier = Modifier.fillMaxWidth())
+        } else {
+            BannerCard(
+                current = notification,
+                app = appsByPackage[notification.packageName],
+                iconPackVersion = iconPackVersion,
+                getCachedIcon = getCachedIcon,
+                loadIcon = loadIcon,
+                onOpen = onOpen,
+                onDismiss = { onDismiss(notification.key) }
+            )
         }
     }
 }
@@ -311,6 +326,9 @@ fun GlassNotificationCenter(
     val context = LocalContext.current
     val glass = LocalAuraGlass.current
     var dragUp by remember { mutableFloatStateOf(0f) }
+    val panelOffset = remember { Animatable(0f) }
+    val panelScope = rememberCoroutineScope()
+    LaunchedEffect(visible) { if (visible) panelOffset.snapTo(0f) }
     val currentDismiss by rememberUpdatedState(onDismiss)
 
     AnimatedVisibility(
@@ -328,22 +346,42 @@ fun GlassNotificationCenter(
     ) {
         // Swiping up closes the panel: directly on fixed areas, or once the list has no further to go.
         val closeDistance = with(LocalDensity.current) { 72.dp.toPx() }
+        fun drag(dy: Float) {
+            panelScope.launch { panelOffset.snapTo((panelOffset.value + dy).coerceAtMost(0f)) }
+        }
+        // Lifting the finger either sends the panel the rest of the way or lets it spring back.
+        fun release() {
+            if (panelOffset.value < -closeDistance) {
+                panelScope.launch { panelOffset.animateTo(-closeDistance * 6f) }
+                currentDismiss()
+            } else {
+                panelScope.launch {
+                    panelOffset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                }
+            }
+        }
         val closeOnOverscroll = remember(closeDistance) {
             object : NestedScrollConnection {
-                private var pulled = 0f
+                // Dragging back down returns the panel before the list starts to scroll.
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y <= 0f || panelOffset.value >= 0f) {
+                        return Offset.Zero
+                    }
+                    val used = minOf(available.y, -panelOffset.value)
+                    drag(used)
+                    return Offset(0f, used)
+                }
 
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                    if (source == NestedScrollSource.UserInput) {
-                        pulled = if (available.y < 0f) pulled - available.y else 0f
-                    }
-                    return Offset.Zero
+                    if (source != NestedScrollSource.UserInput || available.y >= 0f) return Offset.Zero
+                    drag(available.y)
+                    return Offset(0f, available.y)
                 }
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
-                    val close = pulled > closeDistance
-                    pulled = 0f
-                    if (close) currentDismiss()
-                    return Velocity.Zero
+                    if (panelOffset.value >= 0f) return Velocity.Zero
+                    release()
+                    return available
                 }
             }
         }
@@ -351,16 +389,20 @@ fun GlassNotificationCenter(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(glass.controlCenterVeil)
                 .pointerInput(Unit) { detectTapGestures { currentDismiss() } }
                 .pointerInput(Unit) {
-                    var dragged = 0f
                     detectVerticalDragGestures(
-                        onDragStart = { dragged = 0f },
-                        onVerticalDrag = { _, dy -> dragged += dy },
-                        onDragEnd = { if (dragged < -closeDistance) currentDismiss() }
+                        onVerticalDrag = { _, dy -> drag(dy) },
+                        onDragEnd = { release() },
+                        onDragCancel = { release() }
                     )
                 }
+                // Below the gesture handlers, so moving the panel does not move what they measure.
+                .graphicsLayer {
+                    translationY = panelOffset.value
+                    alpha = 1f + (panelOffset.value / size.height.coerceAtLeast(1f)).coerceIn(-0.6f, 0f)
+                }
+                .background(glass.controlCenterVeil)
                 .statusBarsPadding()
                 .navigationBarsPadding(),
             contentAlignment = Alignment.TopCenter

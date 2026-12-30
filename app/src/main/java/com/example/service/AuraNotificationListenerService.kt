@@ -44,7 +44,7 @@ class AuraNotificationListenerService : NotificationListenerService() {
         if (newItem != null && newItem.packageName != packageName && !isOngoingSystemNoise(sbn) &&
             !isGroupSummary(sbn) && !silentUpdate
         ) {
-            // Each notification keeps its own card; an update to one replaces only that card.
+            // A newer notification takes the older one's place; the card animates the handover.
             _banners.value = (listOf(newItem) + _banners.value.filterNot { it.key == newItem.key })
                 .take(MAX_BANNERS)
         }
@@ -118,7 +118,7 @@ class AuraNotificationListenerService : NotificationListenerService() {
         private val _badgeCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
         val badgeCounts: StateFlow<Map<String, Int>> = _badgeCounts.asStateFlow()
 
-        private const val MAX_BANNERS = 3
+        private const val MAX_BANNERS = 1
         private val _banners = MutableStateFlow<List<LauncherNotification>>(emptyList())
         val banners: StateFlow<List<LauncherNotification>> = _banners.asStateFlow()
 
